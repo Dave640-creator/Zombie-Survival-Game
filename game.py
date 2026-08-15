@@ -4,7 +4,7 @@ import pygame
 import math
 import random
 from settings import *
-from zombie import Zombie, PowerUp
+from zombie import Zombie, PowerUp  # noqa: F401 (ZOMBIE_CRAWLER pulled in via settings *)
 from bullet import ParticleSystem
 
 # ─── Pre-baked surfaces ───────────────────────────────────────────────────────
@@ -169,12 +169,14 @@ class WaveManager:
             roll = random.random()
             if self.wave <= 2:
                 ztype = ZOMBIE_NORMAL
-            elif roll < 0.50:
+            elif roll < 0.45:
                 ztype = ZOMBIE_NORMAL
-            elif roll < 0.78:
+            elif roll < 0.70:
                 ztype = ZOMBIE_FAST
-            else:
+            elif roll < 0.88:
                 ztype = ZOMBIE_TANK
+            else:
+                ztype = ZOMBIE_CRAWLER
             delay = 0.6 + i * (1.3 / max(1, self.wave ** 0.4))
             queue.append({"type": ztype, "delay": delay})
         self.spawn_queue   = queue
@@ -258,8 +260,23 @@ def draw_minimap(surface: pygame.Surface, player, zombies: list,
     if _MINIMAP_BG is None:
         _MINIMAP_BG = _build_minimap_bg(obstacles)
 
-    mx = SCREEN_WIDTH  - MINIMAP_MARGIN - MINIMAP_W
-    my = SCREEN_HEIGHT - MINIMAP_MARGIN - MINIMAP_H
+    pad = 10
+    frame = pygame.Rect(SCREEN_WIDTH - MINIMAP_MARGIN - MINIMAP_W - pad * 2 - 2,
+                        SCREEN_HEIGHT - MINIMAP_MARGIN - MINIMAP_H - pad * 2 - 22 - 2,
+                        MINIMAP_W + pad * 2 + 4, MINIMAP_H + pad * 2 + 22 + 4)
+    frame_surf = pygame.Surface((frame.width, frame.height), pygame.SRCALPHA)
+    pygame.draw.rect(frame_surf, (*PANEL_BG, PANEL_BG_ALPHA), frame_surf.get_rect(),
+                     border_radius=PANEL_RADIUS)
+    pygame.draw.rect(frame_surf, PANEL_BORDER, frame_surf.get_rect(), 2, border_radius=PANEL_RADIUS)
+    surface.blit(frame_surf, frame.topleft)
+
+    from bullet import get_font
+    title = get_font("consolas", 12, bold=True).render("MINIMAP", True, LIGHT_GRAY)
+    surface.blit(title, (frame.x + 10, frame.y + 8))
+    draw_skull_icon_local(surface, frame.right - 16, frame.y + 15, 7)
+
+    mx = frame.x + pad + 2
+    my = frame.y + 22 + pad
 
     # Blit pre-baked background
     surface.blit(_MINIMAP_BG, (mx, my))
@@ -291,11 +308,13 @@ def draw_minimap(surface: pygame.Surface, player, zombies: list,
     pygame.draw.circle(surface, (60, 160, 255), (px2, py2), pulse_r)
     pygame.draw.circle(surface, WHITE,           (px2, py2), 2)
 
-    # Label
-    from bullet import get_font
-    font  = get_font("consolas", 10, bold=True)
-    label = font.render("MAP", True, (100, 140, 100))
-    surface.blit(label, (mx + 3, my + 2))
+
+def draw_skull_icon_local(surface, cx, cy, r, color=(210, 40, 40)):
+    pygame.draw.circle(surface, color, (cx, cy - r * 0.15), r)
+    pygame.draw.rect(surface, color, (cx - r * 0.55, cy, r * 1.1, r * 0.6), border_radius=1)
+    eye_r = max(1, int(r * 0.22))
+    pygame.draw.circle(surface, PANEL_BG, (int(cx - r * 0.35), int(cy - r * 0.15)), eye_r)
+    pygame.draw.circle(surface, PANEL_BG, (int(cx + r * 0.35), int(cy - r * 0.15)), eye_r)
 
 
 # ─── Low-HP danger vignette ───────────────────────────────────────────────────

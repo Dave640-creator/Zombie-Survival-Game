@@ -7,6 +7,38 @@ from settings import *
 from bullet import get_font
 
 
+def draw_panel(surface, rect, title=None, title_color=WHITE,
+               border_color=PANEL_BORDER, bg_color=PANEL_BG,
+               bg_alpha=PANEL_BG_ALPHA, radius=PANEL_RADIUS):
+    """Draws a translucent boxed HUD panel (frame + optional header label).
+    Returns (content_x, content_y) — where inner content should start."""
+    panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+    pygame.draw.rect(panel, (*bg_color, bg_alpha), panel.get_rect(), border_radius=radius)
+    pygame.draw.rect(panel, (*border_color, 255), panel.get_rect(), 2, border_radius=radius)
+    surface.blit(panel, rect.topleft)
+    content_y = rect.y + 10
+    if title:
+        font  = get_font("consolas", 12, bold=True)
+        label = font.render(title, True, title_color)
+        surface.blit(label, (rect.x + 12, rect.y + 8))
+        pygame.draw.line(surface, border_color,
+                         (rect.x + 10, rect.y + 26), (rect.right - 10, rect.y + 26), 1)
+        content_y = rect.y + 34
+    return rect.x + 12, content_y
+
+
+def draw_skull_icon(surface, cx, cy, r, color=(210, 40, 40)):
+    """Small skull glyph used as a branding accent."""
+    pygame.draw.circle(surface, color, (cx, cy - r * 0.15), r)
+    pygame.draw.rect(surface, color, (cx - r * 0.55, cy, r * 1.1, r * 0.6), border_radius=2)
+    eye_r = max(1, int(r * 0.22))
+    pygame.draw.circle(surface, PANEL_BG, (int(cx - r * 0.35), int(cy - r * 0.15)), eye_r)
+    pygame.draw.circle(surface, PANEL_BG, (int(cx + r * 0.35), int(cy - r * 0.15)), eye_r)
+    for i in range(3):
+        tx = cx - r * 0.4 + i * r * 0.4
+        pygame.draw.line(surface, PANEL_BG, (tx, cy + r * 0.6), (tx, cy + r * 0.85), 2)
+
+
 class KillFeed:
     def __init__(self):
         self._entries: list[dict] = []
@@ -22,7 +54,7 @@ class KillFeed:
     def draw(self, surface: pygame.Surface) -> None:
         font = get_font("consolas", 13, bold=True)
         x = SCREEN_WIDTH - HUD_MARGIN - 230
-        y = HUD_MARGIN + 120
+        y = TITLE_BAR_HEIGHT + HUD_MARGIN + 122 + 34 + 46 * len(ENEMY_ROSTER) + 14
         for e in self._entries[:6]:
             ratio = min(1.0, e["timer"] / 0.6)
             color = tuple(max(0, min(255, int(c * ratio))) for c in e["color"])
@@ -91,7 +123,7 @@ class BossHealthBar:
         bar_w = 600
         bar_h = 22
         x = SCREEN_WIDTH // 2 - bar_w // 2
-        y = 14
+        y = TITLE_BAR_HEIGHT + 10
         pygame.draw.rect(surface, (0, 0, 0), (x - 2, y - 2, bar_w + 4, bar_h + 4))
         pygame.draw.rect(surface, DARK_RED, (x, y, bar_w, bar_h))
         ratio   = self._boss.hp / self._boss.max_hp
@@ -153,11 +185,12 @@ class HUD:
 
     def draw(self, surface: pygame.Surface, player, wave: int,
              elapsed: float, score: int, high_score: int) -> None:
-        self._draw_health_bar(surface, player)
-        self._draw_weapon_hud(surface, player)
-        self._draw_grenades(surface, player)
-        self._draw_wave_info(surface, wave, elapsed)
-        self._draw_score(surface, score, high_score)
+        self._draw_title_bar(surface, wave)
+        self._draw_health_panel(surface, player)
+        self._draw_weapon_panel(surface, player)
+        self._draw_wave_score_panel(surface, wave, elapsed, score, high_score)
+        self._draw_enemy_types_panel(surface)
+        self._draw_controls_panel(surface)
         self._draw_wave_flash(surface)
         self._draw_popups(surface)
         self._draw_wave_break(surface)
@@ -171,18 +204,44 @@ class HUD:
         if player.speed_boost_timer > 0:
             self._draw_speed_indicator(surface, player)
 
-    def _draw_health_bar(self, surface, player) -> None:
-        x, y = HUD_MARGIN, HUD_MARGIN
-        get_font("consolas", 14, bold=True)
-        label = get_font("consolas", 14, bold=True).render("HEALTH", True, LIGHT_GRAY)
-        surface.blit(label, (x, y))
-        y += 18
+    # ── Top title bar ("DEAD ZONE | ZOMBIE SURVIVAL") ──────────────────────────
+    def _draw_title_bar(self, surface, wave: int) -> None:
+        bar = pygame.Surface((SCREEN_WIDTH, TITLE_BAR_HEIGHT), pygame.SRCALPHA)
+        pygame.draw.rect(bar, (*PANEL_BG, 225), bar.get_rect())
+        surface.blit(bar, (0, 0))
+        pygame.draw.line(surface, RED, (0, TITLE_BAR_HEIGHT), (SCREEN_WIDTH, TITLE_BAR_HEIGHT), 2)
 
-        pygame.draw.rect(surface, BLACK, (x - 2, y - 2, BAR_WIDTH + 4, BAR_HEIGHT + 4))
-        pygame.draw.rect(surface, DARK_GRAY, (x, y, BAR_WIDTH, BAR_HEIGHT))
+        cy = TITLE_BAR_HEIGHT // 2
+        draw_skull_icon(surface, 26, cy, 11)
 
-        ratio = player.hp / player.max_hp
-        filled = int(BAR_WIDTH * ratio)
+        title = get_font("impact", 24).render("DEAD ZONE", True, RED)
+        surface.blit(title, (46, cy - title.get_height() // 2))
+        sep_x = 46 + title.get_width() + 14
+        sep = get_font("consolas", 16, bold=True).render("|", True, GRAY)
+        surface.blit(sep, (sep_x, cy - sep.get_height() // 2))
+        sub = get_font("consolas", 14, bold=True).render("ZOMBIE SURVIVAL", True, LIGHT_GRAY)
+        surface.blit(sub, (sep_x + 18, cy - sub.get_height() // 2))
+
+        is_boss = (wave % BOSS_WAVE_INTERVAL == 0)
+        if is_boss:
+            pulse = abs(math.sin(pygame.time.get_ticks() * 0.004))
+            wtxt  = get_font("consolas", 13, bold=True).render(
+                "★ BOSS WAVE ACTIVE ★", True, (int(200 + 55 * pulse), 30, 30))
+            surface.blit(wtxt, (SCREEN_WIDTH - wtxt.get_width() - 20, cy - wtxt.get_height() // 2))
+
+    # ── Health panel (top-left) ─────────────────────────────────────────────────
+    def _draw_health_panel(self, surface, player) -> None:
+        rect = pygame.Rect(HUD_MARGIN, TITLE_BAR_HEIGHT + HUD_MARGIN, 300, 66)
+        cx, cy = draw_panel(surface, rect, title="HEALTH", title_color=LIGHT_GRAY)
+
+        bar_w = rect.width - 24
+        bar_h = 22
+        bx, by = cx, cy + 4
+        pygame.draw.rect(surface, BLACK, (bx - 2, by - 2, bar_w + 4, bar_h + 4))
+        pygame.draw.rect(surface, DARK_GRAY, (bx, by, bar_w, bar_h))
+
+        ratio  = player.hp / player.max_hp
+        filled = int(bar_w * ratio)
         if ratio > 0.6:
             bar_color = (40, 200, 60)
         elif ratio > 0.3:
@@ -192,64 +251,65 @@ class HUD:
             bar_color = (min(255, 200 + int(pulse)), 20, 20)
 
         if filled > 0:
-            pygame.draw.rect(surface, bar_color, (x, y, filled, BAR_HEIGHT))
+            pygame.draw.rect(surface, bar_color, (bx, by, filled, bar_h))
             pygame.draw.rect(surface, tuple(max(0, min(255, c + 50)) for c in bar_color),
-                             (x, y, filled, BAR_HEIGHT // 3))
-        pygame.draw.rect(surface, WHITE, (x, y, BAR_WIDTH, BAR_HEIGHT), 2)
+                             (bx, by, filled, bar_h // 3))
+        pygame.draw.rect(surface, WHITE, (bx, by, bar_w, bar_h), 2)
         hp_text = get_font("consolas", 13, bold=True).render(
             f"{player.hp}/{player.max_hp}", True, WHITE)
-        surface.blit(hp_text, (x + BAR_WIDTH // 2 - hp_text.get_width() // 2, y + 3))
+        surface.blit(hp_text, (bx + bar_w // 2 - hp_text.get_width() // 2, by + 3))
 
-    def _draw_weapon_hud(self, surface, player) -> None:
-        x, y = HUD_MARGIN, HUD_MARGIN + 60
-        w    = player.weapon
+    # ── Weapon + grenades panel (below health) ───────────────────────────────────
+    def _draw_weapon_panel(self, surface, player) -> None:
+        w = player.weapon
+        rect = pygame.Rect(HUD_MARGIN, TITLE_BAR_HEIGHT + HUD_MARGIN + 76, 300, 168)
+        cx, cy = draw_panel(surface, rect)
 
-        # Weapon name
         accent = w.color_accent
-        name_label = get_font("consolas", 14, bold=True).render(
+        name_label = get_font("consolas", 15, bold=True).render(
             f"[{player.weapon_index + 1}] {w.name}", True, accent)
-        surface.blit(name_label, (x, y))
-        y += 18
+        surface.blit(name_label, (cx, cy))
+        cy += 22
 
-        # Bullet icons
         bul_w = 7 if w.kind == "shotgun" else 9
         bul_h = 18 if w.kind == "shotgun" else 22
         gap   = 4 if w.mag_size <= 8 else 3
         for i in range(w.mag_size):
-            bx = x + i * (bul_w + gap)
-            by = y
+            bxi = cx + i * (bul_w + gap)
+            byi = cy
             if i < w.bullets_in_mag:
                 pygame.draw.rect(surface, (int(accent[0] * 0.7), int(accent[1] * 0.7),
-                                            int(accent[2] * 0.7)), (bx, by, bul_w, 5))
-                pygame.draw.rect(surface, accent, (bx, by + 5, bul_w, bul_h - 5))
+                                            int(accent[2] * 0.7)), (bxi, byi, bul_w, 5))
+                pygame.draw.rect(surface, accent, (bxi, byi + 5, bul_w, bul_h - 5))
             else:
-                pygame.draw.rect(surface, (40, 40, 40), (bx, by, bul_w, bul_h))
-            pygame.draw.rect(surface, GRAY, (bx, by, bul_w, bul_h), 1)
+                pygame.draw.rect(surface, (40, 40, 40), (bxi, byi, bul_w, bul_h))
+            pygame.draw.rect(surface, GRAY, (bxi, byi, bul_w, bul_h), 1)
+        cy += bul_h + 8
 
-        y += bul_h + 6
         mag_color = accent if w.mags_left > 1 else RED
         mag_text = get_font("consolas", 13, bold=True).render(
             f"MAGS: {w.mags_left}", True, mag_color)
-        surface.blit(mag_text, (x, y))
-
-        # Weapon switch hint
-        hint_y = y + 18
+        surface.blit(mag_text, (cx, cy))
         hint = get_font("consolas", 11, bold=False).render(
-            "[ 1 ] Pistol  [ 2 ] Shotgun", True, GRAY)
-        surface.blit(hint, (x, hint_y))
+            "[2] Shotgun", True, GRAY)
+        surface.blit(hint, (cx + 130, cy + 2))
+        cy += 24
 
-    def _draw_grenades(self, surface, player) -> None:
-        x = HUD_MARGIN
-        y = HUD_MARGIN + 170
+        pygame.draw.line(surface, PANEL_BORDER, (cx - 2, cy), (rect.right - 10, cy), 1)
+        cy += 10
+
+        nade_color = ORANGE if player.grenades > 0 else GRAY
+        pygame.draw.circle(surface, (60, 40, 10), (cx + 8, cy + 8), 9)
+        pygame.draw.circle(surface, nade_color, (cx + 8, cy + 8), 7)
+        pygame.draw.rect(surface, (30, 20, 5), (cx + 6, cy, 4, 4))
         label = get_font("consolas", 14, bold=True).render(
-            f"[F] NADES: {player.grenades}",
-            True, ORANGE if player.grenades > 0 else GRAY)
-        surface.blit(label, (x, y))
+            f"[F] GRENADES: {player.grenades}", True, nade_color)
+        surface.blit(label, (cx + 24, cy))
         if player.grenade_cooldown > 0:
             ratio = 1.0 - player.grenade_cooldown / GRENADE_COOLDOWN
-            bar_w = 100
-            pygame.draw.rect(surface, DARK_GRAY, (x, y + 18, bar_w, 5))
-            pygame.draw.rect(surface, ORANGE,    (x, y + 18, int(bar_w * ratio), 5))
+            bar_w = rect.width - 48
+            pygame.draw.rect(surface, DARK_GRAY, (cx + 24, cy + 20, bar_w, 5))
+            pygame.draw.rect(surface, ORANGE,    (cx + 24, cy + 20, int(bar_w * ratio), 5))
 
     def _draw_reload_bar(self, surface, player) -> None:
         cx    = SCREEN_WIDTH // 2
@@ -265,22 +325,84 @@ class HUD:
                              (cx - bar_w // 2, cy, filled, 14))
         pygame.draw.rect(surface, WHITE, (cx - bar_w // 2, cy, bar_w, 14), 2)
 
-    def _draw_wave_info(self, surface, wave: int, elapsed: float) -> None:
-        x = SCREEN_WIDTH - HUD_MARGIN - 220
-        y = HUD_MARGIN
-        font = get_font("consolas", 20, bold=True)
-        surface.blit(font.render(f"WAVE  {wave}", True, ORANGE), (x, y))
-        mins = int(elapsed) // 60
-        secs = int(elapsed) % 60
-        surface.blit(font.render(f"TIME  {mins:02d}:{secs:02d}", True, CYAN), (x, y + 28))
+    # ── Wave / time / score / best panel (top-right) ────────────────────────────
+    def _draw_wave_score_panel(self, surface, wave: int, elapsed: float,
+                                score: int, high_score: int) -> None:
+        rect = pygame.Rect(SCREEN_WIDTH - HUD_MARGIN - 260,
+                            TITLE_BAR_HEIGHT + HUD_MARGIN, 260, 112)
+        cx, cy = draw_panel(surface, rect)
 
-    def _draw_score(self, surface, score: int, high_score: int) -> None:
-        x = SCREEN_WIDTH - HUD_MARGIN - 220
-        y = HUD_MARGIN + 68
-        surface.blit(get_font("consolas", 20, bold=True).render(
-            f"SCORE {score:>6}", True, WHITE), (x, y))
-        surface.blit(get_font("consolas", 14, bold=True).render(
-            f"BEST  {high_score:>6}", True, LIGHT_GRAY), (x, y + 28))
+        font_l = get_font("consolas", 20, bold=True)
+        font_s = get_font("consolas", 13, bold=True)
+
+        surface.blit(font_s.render("WAVE", True, LIGHT_GRAY), (cx, cy + 2))
+        wtxt = font_l.render(str(wave), True, ORANGE)
+        surface.blit(wtxt, (rect.right - 22 - wtxt.get_width(), cy - 3))
+        cy += 26
+
+        mins, secs = int(elapsed) // 60, int(elapsed) % 60
+        surface.blit(font_s.render("TIME", True, LIGHT_GRAY), (cx, cy + 2))
+        ttxt = font_l.render(f"{mins:02d}:{secs:02d}", True, CYAN)
+        surface.blit(ttxt, (rect.right - 22 - ttxt.get_width(), cy - 3))
+        cy += 30
+
+        pygame.draw.line(surface, PANEL_BORDER, (cx - 2, cy), (rect.right - 10, cy), 1)
+        cy += 8
+
+        surface.blit(font_s.render("SCORE", True, LIGHT_GRAY), (cx, cy + 2))
+        stxt = font_s.render(f"{score}", True, WHITE)
+        surface.blit(stxt, (rect.right - 22 - stxt.get_width(), cy))
+        cy += 18
+        surface.blit(font_s.render("BEST", True, LIGHT_GRAY), (cx, cy + 2))
+        btxt = font_s.render(f"{high_score}", True, YELLOW)
+        surface.blit(btxt, (rect.right - 22 - btxt.get_width(), cy))
+
+    # ── Enemy types reference panel (right side) ─────────────────────────────────
+    def _draw_enemy_types_panel(self, surface) -> None:
+        top = TITLE_BAR_HEIGHT + HUD_MARGIN + 122
+        row_h = 46
+        rect = pygame.Rect(SCREEN_WIDTH - HUD_MARGIN - 260, top,
+                            260, 34 + row_h * len(ENEMY_ROSTER))
+        cx, cy = draw_panel(surface, rect, title="ENEMY TYPES", title_color=LIGHT_GRAY)
+
+        font_name = get_font("consolas", 13, bold=True)
+        font_stat = get_font("consolas", 11, bold=False)
+        for z in ENEMY_ROSTER:
+            icon_c = (cx + 16, cy + 16)
+            pygame.draw.circle(surface, tuple(max(0, c - 40) for c in z["color"]),
+                               icon_c, 15)
+            pygame.draw.circle(surface, z["color"], icon_c, 12)
+            pygame.draw.circle(surface, WHITE, icon_c, 15, 1)
+
+            tx = cx + 38
+            surface.blit(font_name.render(z["name"].upper(), True, z["color"]), (tx, cy))
+            surface.blit(font_stat.render(f"HP: {z['hp']}", True, LIGHT_GRAY), (tx, cy + 16))
+            surface.blit(font_stat.render(f"SPD: {z['spd_label']}", True, LIGHT_GRAY),
+                         (tx + 90, cy + 16))
+            cy += row_h
+
+    # ── Controls reminder panel (bottom-left, always visible in-game) ────────────
+    def _draw_controls_panel(self, surface) -> None:
+        controls = [
+            ("W A S D", "Move"),
+            ("MOUSE",   "Aim / Shoot"),
+            ("R",       "Reload"),
+            ("F",       "Grenade"),
+            ("1 2",     "Switch Weapon"),
+        ]
+        row_h = 21
+        rect = pygame.Rect(HUD_MARGIN, SCREEN_HEIGHT - HUD_MARGIN - (34 + row_h * len(controls)),
+                            210, 34 + row_h * len(controls))
+        cx, cy = draw_panel(surface, rect, title="CONTROLS", title_color=LIGHT_GRAY)
+
+        font_key = get_font("consolas", 12, bold=True)
+        font_act = get_font("consolas", 12, bold=False)
+        for key, action in controls:
+            badge = font_key.render(key, True, YELLOW)
+            surface.blit(badge, (cx, cy))
+            act = font_act.render(action, True, LIGHT_GRAY)
+            surface.blit(act, (cx + 78, cy))
+            cy += row_h
 
     def _draw_wave_flash(self, surface) -> None:
         if self._wave_flash <= 0:
@@ -353,7 +475,8 @@ class HUD:
         color = (int(100 + 155 * pulse), int(220 + 35 * pulse), int(80 + 80 * pulse))
         label = get_font("consolas", 14, bold=True).render(
             f"⚡ SPEED  {player.speed_boost_timer:.1f}s", True, color)
-        surface.blit(label, (HUD_MARGIN, SCREEN_HEIGHT - 52))
+        surface.blit(label, (HUD_MARGIN + 4,
+                             TITLE_BAR_HEIGHT + HUD_MARGIN + 76 + 168 + 8))
 
 
 # ─── Menu ─────────────────────────────────────────────────────────────────────

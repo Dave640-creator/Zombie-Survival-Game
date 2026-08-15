@@ -5,6 +5,7 @@ import math
 import random
 from settings import *
 from bullet import Bullet, Grenade, ParticleSystem, get_font
+import sprites as _sprites
 
 
 class Weapon:
@@ -282,6 +283,24 @@ class Player:
         elif self.invincible_timer > 0 and int(self.invincible_timer * 20) % 2 == 0:
             pygame.draw.circle(surface, (255, 255, 255), (sx, cy), r + 3, 2)
 
+        if _sprites.sprites_available("player"):
+            sprite = _sprites.get_directional_sprite("player", fa)
+            if self.hurt_flash > 0:
+                sprite = _sprites.tint_flash(sprite, min(1.0, self.hurt_flash * 3))
+            rect = sprite.get_rect(center=(sx, cy))
+            surface.blit(sprite, rect)
+        else:
+            self._draw_procedural(surface, sx, cy, r, fa, moving)
+
+        # Persistent tactical ring beneath the operator (always visible)
+        ring_pulse = abs(math.sin(pygame.time.get_ticks() * 0.0025)) * 2
+        pygame.draw.circle(surface, (60, 160, 255), (sx, cy),
+                           int(r * 1.55 + ring_pulse), 2)
+
+    def _draw_procedural(self, surface: pygame.Surface, sx: int, cy: int,
+                          r: float, fa: float, moving: bool) -> None:
+        """Fallback vector-drawn character, used only if the real sprite
+        artwork isn't found on disk."""
         skin       = (222, 186, 150)
         pants_col  = (45, 50, 42)
         vest_color = PLAYER_COLOR if self.hurt_flash <= 0 else (255, 130, 130)
@@ -366,6 +385,10 @@ class Player:
         pygame.draw.circle(char, WHITE, head_c, head_r, 1)
 
         rotated = pygame.transform.rotate(char, -math.degrees(fa))
+        if PLAYER_VISUAL_SCALE != 1.0:
+            w, h = rotated.get_size()
+            rotated = pygame.transform.smoothscale(
+                rotated, (int(w * PLAYER_VISUAL_SCALE), int(h * PLAYER_VISUAL_SCALE)))
         rect = rotated.get_rect(center=(sx, cy))
         surface.blit(rotated, rect)
 

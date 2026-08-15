@@ -67,27 +67,40 @@ GRENADE_FUSE        = 1.8
 GRENADE_THROW_SPEED = 480
 GRENADE_COUNT       = 3
 
-# Zombie types
+# Zombie types  (display-named to match the DEAD ZONE enemy roster)
 ZOMBIE_NORMAL = {
-    "name": "Normal", "speed": 90, "hp": 60,
-    "radius": 20, "color": (60, 160, 60), "score": 10, "damage": 10,
+    "name": "Walker", "speed": 90, "hp": 60,
+    "radius": 20, "color": (70, 170, 70), "score": 10, "damage": 10,
     "attack_range": 28, "attack_rate": 1.0, "lunge": False,
+    "spd_label": "Normal",
 }
 ZOMBIE_FAST = {
-    "name": "Fast", "speed": 200, "hp": 30,
-    "radius": 15, "color": (200, 200, 40), "score": 20, "damage": 12,
+    "name": "Runner", "speed": 200, "hp": 30,
+    "radius": 16, "color": (190, 40, 40), "score": 20, "damage": 12,
     "attack_range": 24, "attack_rate": 0.6, "lunge": True,
+    "spd_label": "Fast",
 }
 ZOMBIE_TANK = {
-    "name": "Tank", "speed": 55, "hp": 200,
-    "radius": 30, "color": (100, 60, 160), "score": 50, "damage": 20,
+    "name": "Brute", "speed": 55, "hp": 200,
+    "radius": 32, "color": (210, 130, 20), "score": 50, "damage": 20,
     "attack_range": 38, "attack_rate": 1.5, "lunge": False,
+    "spd_label": "Slow",
+}
+ZOMBIE_CRAWLER = {
+    "name": "Crawler", "speed": 170, "hp": 15,
+    "radius": 13, "color": (150, 40, 190), "score": 15, "damage": 8,
+    "attack_range": 22, "attack_rate": 0.5, "lunge": True,
+    "spd_label": "Fast (Low)",
 }
 ZOMBIE_BOSS = {
     "name": "BOSS", "speed": 70, "hp": 600,
     "radius": 45, "color": (180, 0, 0), "score": 200, "damage": 35,
     "attack_range": 58, "attack_rate": 1.2, "lunge": False,
+    "spd_label": "Slow",
 }
+
+# Ordered roster for the in-HUD "ENEMY TYPES" panel
+ENEMY_ROSTER = [ZOMBIE_NORMAL, ZOMBIE_FAST, ZOMBIE_TANK, ZOMBIE_CRAWLER]
 
 # Wave settings
 WAVE_BASE_ZOMBIES   = 6
@@ -106,9 +119,32 @@ POWERUP_RADIUS   = 16
 POWERUP_LIFETIME = 14.0
 
 # UI
-HUD_MARGIN = 18
-BAR_WIDTH  = 220
-BAR_HEIGHT = 22
+HUD_MARGIN       = 18
+BAR_WIDTH        = 220
+BAR_HEIGHT       = 22
+TITLE_BAR_HEIGHT = 42
+PANEL_BG         = (9, 12, 16)
+PANEL_BG_ALPHA   = 195
+PANEL_BORDER     = (70, 78, 88)
+PANEL_RADIUS     = 8
+
+# Visual scale — sprites render larger than their hitbox radius so they
+# read clearly on screen (matches the reference art proportions)
+PLAYER_VISUAL_SCALE = 1.45
+ZOMBIE_VISUAL_SCALE  = 1.35
+
+# Real artwork (sprites.py) — target render height (px) per character kind,
+# and where the sprite sheet frames live on disk.
+import os as _os
+ASSETS_DIR = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "assets")
+SPRITE_TARGET_HEIGHT = {
+    "player": 112,
+    "walker": 92,
+    "runner": 80,
+    "brute":  138,
+    "crawler": 50,
+    "boss":   210,
+}
 
 # Camera shake
 SHAKE_DURATION  = 0.18

@@ -5,6 +5,7 @@ import math
 import random
 from settings import *
 from bullet import get_font
+import sprites as _sprites
 
 
 class Zombie:
@@ -83,7 +84,9 @@ class Zombie:
         if self.dying:
             self.die_timer += dt
             if self.die_timer >= self.die_duration:
+                self.die_timer = self.die_duration
                 self.alive = False
+                self.dying = False   # animation finished — stop drawing/updating it
             return False
 
         self.hit_flash    = max(0.0, self.hit_flash - dt)
@@ -194,6 +197,8 @@ class Zombie:
         return False
 
     def draw(self, surface: pygame.Surface, cam_x: float, cam_y: float) -> None:
+        if not self.alive:
+            return
         sx = int(self.x - cam_x)
         sy = int(self.y - cam_y)
 
@@ -241,6 +246,43 @@ class Zombie:
         inner       = tuple(max(0, min(255, c - 40)) for c in self.base_color)
         wound_color = tuple(max(0, min(255, c - 70)) for c in self.base_color)
 
+        sprite_kind = {"Walker": "walker", "Runner": "runner",
+                       "Brute": "brute", "BOSS": "boss"}.get(self.name)
+
+        if sprite_kind and _sprites.sprites_available(sprite_kind):
+            if sprite_kind == "boss":
+                sprite = _sprites.get_boss_sprite(fa)
+            else:
+                sprite = _sprites.get_directional_sprite(sprite_kind, fa)
+            if self.hit_flash > 0.08:
+                sprite = _sprites.tint_flash(sprite, min(1.0, self.hit_flash * 4))
+            rect = sprite.get_rect(center=(sx, sy))
+            surface.blit(sprite, rect)
+        else:
+            self._draw_procedural(surface, sx, sy, r, fa, body_color, limb_color,
+                                  inner, wound_color)
+
+        # HP bar — always visible above the zombie (like a target marker)
+        bar_w  = self.radius * 2 + 4
+        bar_h  = 5
+        bx     = sx - bar_w // 2
+        by     = sy - self.radius - 14
+        pygame.draw.rect(surface, (60, 0, 0), (bx - 1, by - 1, bar_w + 2, bar_h + 2))
+        pygame.draw.rect(surface, DARK_RED, (bx, by, bar_w, bar_h))
+        hp_ratio  = self.hp / self.max_hp
+        hp_color  = GREEN if hp_ratio > 0.5 else ORANGE if hp_ratio > 0.25 else RED
+        pygame.draw.rect(surface, hp_color, (bx, by, int(bar_w * hp_ratio), bar_h))
+        pygame.draw.rect(surface, WHITE, (bx, by, bar_w, bar_h), 1)
+
+        if self.name == "BOSS":
+            font  = get_font("arial", 11, bold=True)
+            label = font.render("★ BOSS ★", True, (255, 60, 60))
+            surface.blit(label, (sx - label.get_width() // 2, sy - self.radius - 24))
+
+    def _draw_procedural(self, surface, sx, sy, r, fa, body_color, limb_color,
+                          inner, wound_color) -> None:
+        """Vector-drawn fallback — used for the Crawler (no artwork provided)
+        and as a safety net if a sprite fails to load."""
         def capsule(surf, p1, p2, width, color):
             pygame.draw.line(surf, color, p1, p2, width)
             pygame.draw.circle(surf, color, (int(p1[0]), int(p1[1])), width // 2)
@@ -278,6 +320,13 @@ class Zombie:
                 pygame.draw.circle(char, wound_color, (int(wx), int(wy)), int(wsz))
         pygame.draw.rect(char, tuple(max(0, min(255, c + 50)) for c in self.base_color),
                          torso, 2, border_radius=torso_h // 3)
+
+        # Soft volumetric highlight (upper-left light source) for a less-flat look
+        if self.hit_flash <= 0.08:
+            hl = pygame.Surface((torso_w, torso_h), pygame.SRCALPHA)
+            pygame.draw.ellipse(hl, (255, 255, 255, 35),
+                                (0, 0, int(torso_w * 0.7), int(torso_h * 0.55)))
+            char.blit(hl, (torso.x, torso.y))
 
         # Arms — one always reaching forward with claws, other hangs bent
         reach = 1.7 if self.lunging else 1.3
@@ -317,7 +366,7 @@ class Zombie:
 
         # Per-type flair
         if self.hit_flash <= 0.08:
-            if self.name == "Tank":
+            if self.name == "Brute":
                 for i in range(5):
                     ang = math.pi + (i - 2) * 0.5
                     bx = torso.centerx + math.cos(ang) * (torso_w * 0.55)
@@ -325,12 +374,20 @@ class Zombie:
                     tip = (bx + math.cos(ang) * 10, by + math.sin(ang) * 10)
                     side1 = (bx + math.cos(ang + 0.2) * 6, by + math.sin(ang + 0.2) * 6)
                     pygame.draw.polygon(char, (75, 75, 80), [(bx, by), side1, tip])
-            elif self.name == "Fast":
+            elif self.name == "Runner":
                 hood = [(head_c[0] - head_r * 1.3, head_c[1] - head_r * 1.2),
                         (head_c[0] - head_r * 2.2, head_c[1]),
                         (head_c[0] - head_r * 1.3, head_c[1] + head_r * 1.2),
                         (head_c[0] + head_r * 0.2, head_c[1])]
                 pygame.draw.polygon(char, (28, 28, 24), hood)
+            elif self.name == "Crawler":
+                # Low, hunched — extra clawed limb dragging behind
+                drag = (torso.centerx - r * 0.9, torso.centery + r * 0.5)
+                capsule2 = lambda p1, p2, w, c: (pygame.draw.line(char, c, p1, p2, w),
+                                                pygame.draw.circle(char, c, (int(p1[0]), int(p1[1])), w // 2),
+                                                pygame.draw.circle(char, c, (int(p2[0]), int(p2[1])), w // 2))
+                capsule2((torso.centerx, torso.centery + r * 0.2), drag,
+                        max(3, int(r * 0.22)), limb_color)
             elif self.name == "BOSS":
                 for i in range(7):
                     ang = -0.9 + i * 0.28
@@ -340,26 +397,12 @@ class Zombie:
                     pygame.draw.line(char, (255, 200, 0), (bx, by), tip, 3)
 
         rotated = pygame.transform.rotate(char, -math.degrees(fa))
+        if ZOMBIE_VISUAL_SCALE != 1.0:
+            w, h = rotated.get_size()
+            rotated = pygame.transform.smoothscale(
+                rotated, (int(w * ZOMBIE_VISUAL_SCALE), int(h * ZOMBIE_VISUAL_SCALE)))
         rect = rotated.get_rect(center=(sx, sy))
         surface.blit(rotated, rect)
-
-        # HP bar
-        if self.hp < self.max_hp:
-            bar_w  = self.radius * 2 + 4
-            bar_h  = 5
-            bx     = sx - bar_w // 2
-            by     = sy - self.radius - 12
-            pygame.draw.rect(surface, (60, 0, 0), (bx - 1, by - 1, bar_w + 2, bar_h + 2))
-            pygame.draw.rect(surface, DARK_RED, (bx, by, bar_w, bar_h))
-            hp_ratio  = self.hp / self.max_hp
-            hp_color  = GREEN if hp_ratio > 0.5 else ORANGE if hp_ratio > 0.25 else RED
-            pygame.draw.rect(surface, hp_color, (bx, by, int(bar_w * hp_ratio), bar_h))
-            pygame.draw.rect(surface, WHITE, (bx, by, bar_w, bar_h), 1)
-
-        if self.name == "BOSS":
-            font  = get_font("arial", 11, bold=True)
-            label = font.render("★ BOSS ★", True, (255, 60, 60))
-            surface.blit(label, (sx - label.get_width() // 2, sy - self.radius - 24))
 
 
 def apply_separation(zombies: list) -> None:
