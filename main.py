@@ -13,7 +13,7 @@ from bullet import Bullet, Grenade, ParticleSystem
 from game import (
     Camera, WaveManager, build_obstacle_rects,
     load_high_score, save_high_score,
-    _draw_tile_bg, _draw_obstacles,
+    _draw_tile_bg, _draw_obstacles, draw_decorations,
     draw_vignette, draw_zombie_arrows,
     draw_minimap, draw_danger_vignette,
     get_floor_surface, get_vignette,
@@ -258,6 +258,7 @@ class GameSession:
 
         _draw_tile_bg(surface, cx, cy)
         self.particles.draw_decals(surface, cx, cy)
+        draw_decorations(surface, self.obstacles, cx, cy)
         _draw_obstacles(surface, self.obstacles, cx, cy)
 
         for pu in self.powerups:

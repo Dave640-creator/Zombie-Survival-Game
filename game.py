@@ -3,9 +3,106 @@
 import pygame
 import math
 import random
+import os
 from settings import *
 from zombie import Zombie, PowerUp  # noqa: F401 (ZOMBIE_CRAWLER pulled in via settings *)
 from bullet import ParticleSystem
+import sprites as _sprites
+
+# ─── Real prop artwork (assets/props) ──────────────────────────────────────────
+_WALL_TEXTURE: pygame.Surface | None = None
+_PROP_IMAGES:  dict = {}
+_PROPS_LOADED  = False
+PROP_NAMES = ["crate_green", "crate_gray", "crate_red", "crate_teal",
+              "sandbag", "pallet", "tire_stack2", "bench"]
+
+
+def _load_props() -> None:
+    global _WALL_TEXTURE, _PROPS_LOADED
+    if _PROPS_LOADED:
+        return
+    _PROPS_LOADED = True
+    props_dir = os.path.join(ASSETS_DIR, "props")
+    wall_path = os.path.join(props_dir, "wall_texture.png")
+    if os.path.exists(wall_path):
+        try:
+            _WALL_TEXTURE = pygame.image.load(wall_path).convert()
+        except Exception:
+            _WALL_TEXTURE = None
+    for name in PROP_NAMES:
+        path = os.path.join(props_dir, f"{name}.png")
+        if os.path.exists(path):
+            try:
+                _PROP_IMAGES[name] = pygame.image.load(path).convert_alpha()
+            except Exception:
+                pass
+
+
+def props_available() -> bool:
+    _load_props()
+    return _WALL_TEXTURE is not None
+
+
+# Fixed-seed decorative clutter (crates/barrels/etc.) scattered across the
+# map — purely visual, does not affect collision.
+_DECORATIONS: list | None = None
+
+
+def get_decorations(obstacle_rects: list) -> list:
+    """Returns [(name, x, y, scale, flip), ...] scattered across open floor,
+    avoiding obstacles. Computed once and cached."""
+    global _DECORATIONS
+    if _DECORATIONS is not None:
+        return _DECORATIONS
+    _load_props()
+    _DECORATIONS = []
+    if not _PROP_IMAGES:
+        return _DECORATIONS
+    rng = random.Random(12345)
+    names = list(_PROP_IMAGES.keys())
+    attempts = 0
+    placed = 0
+    target = 26
+    while placed < target and attempts < 400:
+        attempts += 1
+        x = rng.randint(TILE_SIZE * 2, MAP_WIDTH - TILE_SIZE * 2)
+        y = rng.randint(TILE_SIZE * 2, MAP_HEIGHT - TILE_SIZE * 2)
+        test_rect = pygame.Rect(x - 30, y - 30, 60, 60)
+        if any(test_rect.colliderect(r) for r in obstacle_rects):
+            continue
+        too_close = any(math.hypot(x - dx, y - dy) < 90 for (_, dx, dy, _, _) in _DECORATIONS)
+        if too_close:
+            continue
+        name = rng.choice(names)
+        scale = rng.uniform(0.85, 1.25)
+        flip = rng.random() < 0.5
+        _DECORATIONS.append((name, x, y, scale, flip))
+        placed += 1
+    return _DECORATIONS
+
+
+def draw_decorations(surface: pygame.Surface, obstacle_rects: list,
+                     cam_x: float, cam_y: float) -> None:
+    if not props_available():
+        return
+    for name, x, y, scale, flip in get_decorations(obstacle_rects):
+        img = _PROP_IMAGES.get(name)
+        if img is None:
+            continue
+        sx, sy = x - int(cam_x), y - int(cam_y)
+        if sx < -80 or sy < -80 or sx > SCREEN_WIDTH + 80 or sy > SCREEN_HEIGHT + 80:
+            continue
+        w, h = img.get_size()
+        target_h = max(18, int(h * scale * 0.6))
+        target_w = max(18, int(w * target_h / h))
+        scaled = pygame.transform.smoothscale(img, (target_w, target_h))
+        if flip:
+            scaled = pygame.transform.flip(scaled, True, False)
+        shadow_w, shadow_h = int(target_w * 0.8), max(6, int(target_h * 0.28))
+        shadow = pygame.Surface((shadow_w, shadow_h), pygame.SRCALPHA)
+        pygame.draw.ellipse(shadow, (0, 0, 0, 110), shadow.get_rect())
+        surface.blit(shadow, (sx - shadow_w // 2, sy + target_h // 2 - shadow_h // 2))
+        surface.blit(scaled, (sx - target_w // 2, sy - target_h // 2))
 
 # ─── Pre-baked surfaces ───────────────────────────────────────────────────────
 _VIGNETTE_SURFACE: pygame.Surface | None = None
@@ -81,6 +178,7 @@ def _draw_tile_bg(surface: pygame.Surface, cam_x: float, cam_y: float) -> None:
 
 def _draw_obstacles(surface: pygame.Surface, rects: list[pygame.Rect],
                     cam_x: float, cam_y: float) -> None:
+    use_texture = props_available()
     for rect in rects:
         sx = rect.x - int(cam_x)
         sy = rect.y - int(cam_y)
@@ -89,22 +187,42 @@ def _draw_obstacles(surface: pygame.Surface, rects: list[pygame.Rect],
             continue
         w, h = rect.width, rect.height
         pygame.draw.rect(surface, (0, 0, 0), (sx + 7, sy + 7, w, h))
-        pygame.draw.rect(surface, (58, 58, 60), (sx, sy, w, h))
-        brick_h = 16
-        for row in range(h // brick_h + 1):
-            by     = sy + row * brick_h
-            offset = 18 if row % 2 else 0
-            for col in range(w // 36 + 2):
-                bx = sx + col * 36 - offset
-                clipped_bx = max(bx, sx)
-                clipped_w  = min(bx + 34, sx + w) - clipped_bx
-                if clipped_w > 0:
-                    pygame.draw.rect(surface, (48, 48, 50),
-                                     (clipped_bx, by, clipped_w, brick_h - 2))
-                    pygame.draw.rect(surface, (38, 38, 40),
-                                     (clipped_bx, by, clipped_w, brick_h - 2), 1)
-        pygame.draw.rect(surface, (95, 95, 98), (sx, sy, w, 3))
-        pygame.draw.rect(surface, (105, 105, 108), (sx, sy, w, h), 2)
+
+        if use_texture:
+            _draw_wall_textured(surface, sx, sy, w, h)
+        else:
+            _draw_wall_procedural(surface, sx, sy, w, h)
+
+
+def _draw_wall_textured(surface: pygame.Surface, sx: int, sy: int, w: int, h: int) -> None:
+    tex = _WALL_TEXTURE
+    tw, th = tex.get_size()
+    tile_surf = pygame.Surface((w, h))
+    for ty in range(0, h, th):
+        for tx in range(0, w, tw):
+            tile_surf.blit(tex, (tx, ty))
+    surface.blit(tile_surf, (sx, sy))
+    pygame.draw.rect(surface, (10, 10, 10), (sx, sy, w, h), 1)
+    pygame.draw.rect(surface, (150, 150, 150), (sx, sy, w, 2))  # top highlight edge
+
+
+def _draw_wall_procedural(surface: pygame.Surface, sx: int, sy: int, w: int, h: int) -> None:
+    pygame.draw.rect(surface, (58, 58, 60), (sx, sy, w, h))
+    brick_h = 16
+    for row in range(h // brick_h + 1):
+        by     = sy + row * brick_h
+        offset = 18 if row % 2 else 0
+        for col in range(w // 36 + 2):
+            bx = sx + col * 36 - offset
+            clipped_bx = max(bx, sx)
+            clipped_w  = min(bx + 34, sx + w) - clipped_bx
+            if clipped_w > 0:
+                pygame.draw.rect(surface, (48, 48, 50),
+                                 (clipped_bx, by, clipped_w, brick_h - 2))
+                pygame.draw.rect(surface, (38, 38, 40),
+                                 (clipped_bx, by, clipped_w, brick_h - 2), 1)
+    pygame.draw.rect(surface, (95, 95, 98), (sx, sy, w, 3))
+    pygame.draw.rect(surface, (105, 105, 108), (sx, sy, w, h), 2)
 
 
 # ─── Camera ───────────────────────────────────────────────────────────────────
