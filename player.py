@@ -6,6 +6,7 @@ import random
 from settings import *
 from bullet import Bullet, Grenade, ParticleSystem, get_font
 import sprites as _sprites
+from animation import SpriteAnimation, facing_to_direction
 
 
 class Weapon:
@@ -91,6 +92,9 @@ class Player:
         self.hurt_flash       = 0.0
         self.invincible_timer = 0.0
         self.bob_timer        = 0.0
+        self.recoil_timer     = 0.0   # brief kick-back punch when firing
+        self.recoil_total     = 0.14
+        self.anim = SpriteAnimation("player", SPRITE_TARGET_HEIGHT.get("player", 112), ASSETS_DIR)
         self._last_pos        = (x, y)
         self._step_timer      = 0.0   # footstep dust interval
 
@@ -181,6 +185,8 @@ class Player:
 
         w.shoot_cooldown = w.shoot_delay
         w.bullets_in_mag -= 1
+        self.recoil_total = 0.14 if w.kind == Weapon.PISTOL else 0.22
+        self.recoil_timer = self.recoil_total
 
         mx = self.x + math.cos(self.facing_angle) * (self.radius + 10)
         my = self.y + math.sin(self.facing_angle) * (self.radius + 10)
@@ -221,6 +227,27 @@ class Player:
         self.hurt_flash       = max(0.0, self.hurt_flash - dt)
         self.invincible_timer = max(0.0, self.invincible_timer - dt)
         self.grenade_cooldown = max(0.0, self.grenade_cooldown - dt)
+        self.recoil_timer     = max(0.0, self.recoil_timer - dt)
+
+        # ── Animation state machine ──────────────────────────────────────
+        # Priority: death > hit > shoot/reload/grenade (transient actions) > walk/idle.
+        # States with no artwork simply fall back visually in draw() — the
+        # state is still tracked correctly so real frames can be dropped in later.
+        direction = facing_to_direction(self.facing_angle)
+        if not self.alive:
+            state = "death"
+        elif self.hurt_flash > 0.12:
+            state = "hit"
+        elif self.reloading:
+            state = "reload"
+        elif self.recoil_timer > self.recoil_total * 0.5:
+            state = "shoot"
+        elif moving:
+            state = "walk"
+        else:
+            state = "idle"
+        self.anim.set_state(state, direction)
+        self.anim.update(dt)
 
         if self.speed_boost_timer > 0:
             self.speed_boost_timer -= dt
@@ -283,7 +310,31 @@ class Player:
         elif self.invincible_timer > 0 and int(self.invincible_timer * 20) % 2 == 0:
             pygame.draw.circle(surface, (255, 255, 255), (sx, cy), r + 3, 2)
 
-        if _sprites.sprites_available("player"):
+        anim_frame = self.anim.get_frame()
+        if anim_frame is not None:
+            sprite = anim_frame
+            if self.hurt_flash > 0:
+                sprite = _sprites.tint_flash(sprite, min(1.0, self.hurt_flash * 3))
+
+            # Idle breathing / walk squash-stretch
+            if moving:
+                stretch = math.sin(self.bob_timer * 2) * 0.045
+            else:
+                stretch = math.sin(self.bob_timer * 1.3) * 0.012
+            # Recoil punch — brief scale pop + kick-back along facing direction
+            recoil_ratio = (self.recoil_timer / self.recoil_total) if self.recoil_total else 0.0
+            punch = 1.0 + recoil_ratio * 0.10
+            sx_scale = (1.0 - stretch * 0.6) * punch
+            sy_scale = (1.0 + stretch) * punch
+            if abs(stretch) > 0.003 or recoil_ratio > 0.01:
+                sprite = _sprites.scale_surface(sprite, sx_scale, sy_scale)
+
+            recoil_dist = recoil_ratio * 7
+            rx = sx - math.cos(fa) * recoil_dist
+            ry = cy - math.sin(fa) * recoil_dist
+            rect = sprite.get_rect(center=(rx, ry))
+            surface.blit(sprite, rect)
+        elif _sprites.sprites_available("player"):
             sprite = _sprites.get_directional_sprite("player", fa)
             if self.hurt_flash > 0:
                 sprite = _sprites.tint_flash(sprite, min(1.0, self.hurt_flash * 3))

@@ -6,6 +6,7 @@ import random
 from settings import *
 from bullet import get_font
 import sprites as _sprites
+from animation import SpriteAnimation, facing_to_direction
 
 
 class Zombie:
@@ -60,6 +61,16 @@ class Zombie:
         self.facing_angle = random.uniform(0, math.tau)
         self.walk_timer = random.uniform(0, 6.0)
 
+        # Sprite animation (real-art state machine; falls back gracefully
+        # if a state/character has no frames on disk — see animation.py)
+        anim_char = {"Walker": "zombies/normal", "Runner": "zombies/fast",
+                     "Brute": "zombies/tank"}.get(self.name)
+        self.anim = None
+        if anim_char:
+            target_h = SPRITE_TARGET_HEIGHT.get(
+                {"Walker": "walker", "Runner": "runner", "Brute": "brute"}[self.name], 80)
+            self.anim = SpriteAnimation(anim_char, target_h, ASSETS_DIR)
+
         # Per-instance body silhouette — ragged, non-circular flesh
         self._jag_n = 10
         self.body_jags = [random.uniform(0.8, 1.18) for _ in range(self._jag_n)]
@@ -87,6 +98,9 @@ class Zombie:
                 self.die_timer = self.die_duration
                 self.alive = False
                 self.dying = False   # animation finished — stop drawing/updating it
+            if self.anim:
+                self.anim.set_state("death", facing_to_direction(self.facing_angle))
+                self.anim.update(dt)
             return False
 
         self.hit_flash    = max(0.0, self.hit_flash - dt)
@@ -122,6 +136,9 @@ class Zombie:
                     self.attack_timer = self.attack_rate
                     player.take_damage(int(self.damage * 1.5))  # lunge does more damage
                     dealt_damage = True
+            if self.anim:
+                self.anim.set_state("attack", facing_to_direction(self.facing_angle))
+                self.anim.update(dt)
             return dealt_damage
 
         # ── Attack ──
@@ -183,6 +200,18 @@ class Zombie:
 
         self.sep_vx = 0.0
         self.sep_vy = 0.0
+
+        if self.anim:
+            direction = facing_to_direction(self.facing_angle)
+            if self.hit_flash > 0.12:
+                anim_state = "hit"
+            elif dist < self.attack_range:
+                anim_state = "attack"
+            else:
+                anim_state = "walk"
+            self.anim.set_state(anim_state, direction)
+            self.anim.update(dt)
+
         return dealt_damage
 
     def take_damage(self, amount: int) -> bool:
@@ -249,14 +278,37 @@ class Zombie:
         sprite_kind = {"Walker": "walker", "Runner": "runner",
                        "Brute": "brute", "BOSS": "boss"}.get(self.name)
 
-        if sprite_kind and _sprites.sprites_available(sprite_kind):
+        anim_frame = self.anim.get_frame() if self.anim else None
+        bob = math.sin(self.walk_timer) * (1.5 if sprite_kind == "boss" else 3)
+        stretch = math.sin(self.walk_timer * 2) * (0.03 if sprite_kind == "brute" else 0.05)
+        lunge_punch = 1.12 if self.lunging else 1.0
+
+        if anim_frame is not None:
+            sprite = anim_frame
+            if self.hit_flash > 0.08:
+                sprite = _sprites.tint_flash(sprite, min(1.0, self.hit_flash * 4))
+            sx_scale = (1.0 - stretch * 0.6) * lunge_punch
+            sy_scale = (1.0 + stretch) * lunge_punch
+            if abs(stretch) > 0.004 or lunge_punch != 1.0:
+                sprite = _sprites.scale_surface(sprite, sx_scale, sy_scale)
+            rect = sprite.get_rect(center=(sx, sy + int(bob)))
+            surface.blit(sprite, rect)
+        elif sprite_kind and _sprites.sprites_available(sprite_kind):
             if sprite_kind == "boss":
                 sprite = _sprites.get_boss_sprite(fa)
             else:
                 sprite = _sprites.get_directional_sprite(sprite_kind, fa)
             if self.hit_flash > 0.08:
                 sprite = _sprites.tint_flash(sprite, min(1.0, self.hit_flash * 4))
-            rect = sprite.get_rect(center=(sx, sy))
+
+            # Shambling bob + squash-stretch tied to the walk cycle, plus an
+            # extra punch while lunging at the player
+            sx_scale = (1.0 - stretch * 0.6) * lunge_punch
+            sy_scale = (1.0 + stretch) * lunge_punch
+            if abs(stretch) > 0.004 or lunge_punch != 1.0:
+                sprite = _sprites.scale_surface(sprite, sx_scale, sy_scale)
+
+            rect = sprite.get_rect(center=(sx, sy + int(bob)))
             surface.blit(sprite, rect)
         else:
             self._draw_procedural(surface, sx, sy, r, fa, body_color, limb_color,

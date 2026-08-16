@@ -90,6 +90,16 @@ def get_boss_sprite(facing_angle_rad: float) -> pygame.Surface | None:
     return _boss_cache[key]
 
 
+def scale_surface(surface: pygame.Surface, sx: float, sy: float) -> pygame.Surface:
+    """Cheap non-uniform scale (nearest-neighbor) for per-frame squash/stretch
+    juice — fast enough to call every frame, even for many zombies."""
+    w, h = surface.get_size()
+    nw, nh = max(1, round(w * sx)), max(1, round(h * sy))
+    if (nw, nh) == (w, h):
+        return surface
+    return pygame.transform.scale(surface, (nw, nh))
+
+
 def tint_flash(surface: pygame.Surface, amount: float) -> pygame.Surface:
     """Returns a copy of surface brightened toward white by `amount` (0-1),
     used for the hit-flash effect on sprite-based characters."""
