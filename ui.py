@@ -262,7 +262,7 @@ class HUD:
     # ── Weapon + grenades panel (below health) ───────────────────────────────────
     def _draw_weapon_panel(self, surface, player) -> None:
         w = player.weapon
-        rect = pygame.Rect(HUD_MARGIN, TITLE_BAR_HEIGHT + HUD_MARGIN + 76, 300, 168)
+        rect = pygame.Rect(HUD_MARGIN, TITLE_BAR_HEIGHT + HUD_MARGIN + 76, 300, 178)
         cx, cy = draw_panel(surface, rect)
 
         accent = w.color_accent
@@ -290,10 +290,12 @@ class HUD:
         mag_text = get_font("consolas", 13, bold=True).render(
             f"MAGS: {w.mags_left}", True, mag_color)
         surface.blit(mag_text, (cx, cy))
+        other_names = [f"[{i+1}] {wp.name.title()}" for i, wp in enumerate(player.weapons)
+                       if i != player.weapon_index]
         hint = get_font("consolas", 11, bold=False).render(
-            "[2] Shotgun", True, GRAY)
-        surface.blit(hint, (cx + 130, cy + 2))
-        cy += 24
+            "  ".join(other_names), True, GRAY)
+        surface.blit(hint, (cx, cy + 16))
+        cy += 32
 
         pygame.draw.line(surface, PANEL_BORDER, (cx - 2, cy), (rect.right - 10, cy), 1)
         cy += 10
@@ -388,7 +390,7 @@ class HUD:
             ("MOUSE",   "Aim / Shoot"),
             ("R",       "Reload"),
             ("F",       "Grenade"),
-            ("1 2",     "Switch Weapon"),
+            ("1 2 3",   "Switch Weapon"),
         ]
         row_h = 21
         rect = pygame.Rect(HUD_MARGIN, SCREEN_HEIGHT - HUD_MARGIN - (34 + row_h * len(controls)),
@@ -476,7 +478,7 @@ class HUD:
         label = get_font("consolas", 14, bold=True).render(
             f"⚡ SPEED  {player.speed_boost_timer:.1f}s", True, color)
         surface.blit(label, (HUD_MARGIN + 4,
-                             TITLE_BAR_HEIGHT + HUD_MARGIN + 76 + 168 + 8))
+                             TITLE_BAR_HEIGHT + HUD_MARGIN + 76 + 178 + 8))
 
 
 # ─── Menu ─────────────────────────────────────────────────────────────────────

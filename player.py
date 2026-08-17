@@ -13,6 +13,7 @@ class Weapon:
     """Encapsulates weapon stats and state."""
     PISTOL   = "pistol"
     SHOTGUN  = "shotgun"
+    SMG      = "smg"
 
     def __init__(self, kind: str):
         self.kind = kind
@@ -26,6 +27,16 @@ class Weapon:
             self.color        = BULLET_COLOR
             self.name         = "PISTOL"
             self.color_accent = (60, 180, 255)
+        elif kind == self.SMG:
+            self.mag_size     = SMG_MAG_SIZE
+            self.mags_left    = SMG_MAGS
+            self.bullets_in_mag = SMG_MAG_SIZE
+            self.reload_time  = SMG_RELOAD_TIME
+            self.shoot_delay  = SMG_DELAY
+            self.damage       = SMG_DAMAGE
+            self.color        = (120, 230, 255)
+            self.name         = "SMG"
+            self.color_accent = (80, 210, 255)
         else:  # shotgun
             self.mag_size     = SHOTGUN_MAG_SIZE
             self.mags_left    = SHOTGUN_MAGS
@@ -77,7 +88,7 @@ class Player:
         self.max_hp = PLAYER_MAX_HP
 
         # Weapons
-        self.weapons      = [Weapon(Weapon.PISTOL), Weapon(Weapon.SHOTGUN)]
+        self.weapons      = [Weapon(Weapon.PISTOL), Weapon(Weapon.SHOTGUN), Weapon(Weapon.SMG)]
         self.weapon_index = 0
 
         # Grenades
@@ -171,6 +182,9 @@ class Player:
         if keys[pygame.K_2] and self.weapon_index != 1:
             self.weapon_index = 1
             return True
+        if keys[pygame.K_3] and self.weapon_index != 2:
+            self.weapon_index = 2
+            return True
         return False
 
     def try_shoot(self, mouse_buttons, particles: ParticleSystem) -> list:
@@ -185,7 +199,7 @@ class Player:
 
         w.shoot_cooldown = w.shoot_delay
         w.bullets_in_mag -= 1
-        self.recoil_total = 0.14 if w.kind == Weapon.PISTOL else 0.22
+        self.recoil_total = 0.14 if w.kind == Weapon.PISTOL else (0.10 if w.kind == Weapon.SMG else 0.22)
         self.recoil_timer = self.recoil_total
 
         mx = self.x + math.cos(self.facing_angle) * (self.radius + 10)
@@ -195,6 +209,12 @@ class Player:
             particles.emit_muzzle(mx, my, self.facing_angle)
             return [Bullet(mx, my, self.facing_angle,
                            damage=w.damage, color=w.color)]
+        elif w.kind == Weapon.SMG:
+            particles.emit_muzzle(mx, my, self.facing_angle, small=True)
+            spread = random.uniform(-SMG_SPREAD, SMG_SPREAD)
+            return [Bullet(mx, my, self.facing_angle + spread,
+                           speed=BULLET_SPEED * 1.15,
+                           damage=w.damage, color=w.color, radius=3)]
         else:  # shotgun
             particles.emit_shotgun_muzzle(mx, my, self.facing_angle)
             pellets = []
@@ -279,6 +299,7 @@ class Player:
     def add_ammo(self) -> None:
         self.weapons[0].mags_left = min(MAX_MAGS + 3, self.weapons[0].mags_left + 2)
         self.weapons[1].mags_left = min(SHOTGUN_MAGS + 3, self.weapons[1].mags_left + 1)
+        self.weapons[2].mags_left = min(SMG_MAGS + 3, self.weapons[2].mags_left + 2)
 
     def add_speed_boost(self, duration: float = 5.0) -> None:
         self.speed_boost_timer = duration

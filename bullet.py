@@ -21,6 +21,22 @@ def _cc(*args):
 
 
 
+# ─── Cached glow sprites (built once per unique bullet color/radius, reused every frame) ──
+_GLOW_CACHE: dict = {}
+
+def _get_glow_sprite(color: tuple, radius: int) -> pygame.Surface:
+    key = (color, radius)
+    if key not in _GLOW_CACHE:
+        size = radius * 6
+        glow = pygame.Surface((size, size), pygame.SRCALPHA)
+        gc = size // 2
+        bright = tuple(min(255, c + 40) for c in color)
+        pygame.draw.circle(glow, (*bright, 65), (gc, gc), radius * 3)
+        pygame.draw.circle(glow, (*bright, 120), (gc, gc), int(radius * 1.8))
+        _GLOW_CACHE[key] = glow
+    return _GLOW_CACHE[key]
+
+
 # ─── Bullet ───────────────────────────────────────────────────────────────────
 class Bullet:
     def __init__(self, x: float, y: float, angle: float,
@@ -61,20 +77,36 @@ class Bullet:
             self.alive = False
 
     def draw(self, surface: pygame.Surface, cam_x: float, cam_y: float) -> None:
-        for i, (tx, ty) in enumerate(self.trail):
-            ratio = i / max(1, len(self.trail))
-            r = max(1, self.radius - 2)
-            c = self.color
-            faded = (max(0,min(255,int(c[0]*ratio))), max(0,min(255,int(c[1]*ratio*0.7))), max(0,min(255,int(c[2]*ratio*0.3))))
-            sx, sy = int(tx - cam_x), int(ty - cam_y)
-            if 0 <= sx <= SCREEN_WIDTH and 0 <= sy <= SCREEN_HEIGHT:
-                pygame.draw.circle(surface, faded, (sx, sy), r)
-
         sx = int(self.x - cam_x)
         sy = int(self.y - cam_y)
-        pygame.draw.circle(surface, tuple(min(255, c + 80) for c in self.color),
-                           (sx, sy), self.radius + 2)
-        pygame.draw.circle(surface, self.color, (sx, sy), self.radius)
+
+        # Tapered glowing tracer trail (fades and narrows toward the tail)
+        n = len(self.trail)
+        if n >= 2:
+            pts = self.trail + [(self.x, self.y)]
+            for i in range(len(pts) - 1):
+                ratio = (i + 1) / len(pts)
+                x1, y1 = pts[i][0] - cam_x, pts[i][1] - cam_y
+                x2, y2 = pts[i + 1][0] - cam_x, pts[i + 1][1] - cam_y
+                w = max(1, int(self.radius * 1.6 * ratio))
+                faded = (max(0, min(255, int(self.color[0] * ratio))),
+                        max(0, min(255, int(self.color[1] * ratio))),
+                        max(0, min(255, int(self.color[2] * ratio))))
+                pygame.draw.line(surface, faded, (x1, y1), (x2, y2), w)
+
+        # Soft outer glow — cached sprite, blitted with additive blend (cheap)
+        glow = _get_glow_sprite(self.color, self.radius)
+        gc = glow.get_width() // 2
+        surface.blit(glow, (sx - gc, sy - gc), special_flags=pygame.BLEND_RGBA_ADD)
+
+        # Elongated bright core along the direction of travel
+        tip_x = sx + math.cos(self.angle) * self.radius * 1.8
+        tip_y = sy + math.sin(self.angle) * self.radius * 1.8
+        tail_x = sx - math.cos(self.angle) * self.radius * 1.4
+        tail_y = sy - math.sin(self.angle) * self.radius * 1.4
+        pygame.draw.line(surface, self.color, (tail_x, tail_y), (tip_x, tip_y),
+                         max(2, self.radius))
+        pygame.draw.circle(surface, WHITE, (sx, sy), max(1, self.radius - 1))
 
 
 # ─── Grenade ──────────────────────────────────────────────────────────────────
@@ -302,17 +334,19 @@ class ParticleSystem:
                 math.cos(angle) * speed, math.sin(angle) * speed,
                 lt, random.randint(8, 20), gravity=-12))
 
-    def emit_muzzle(self, x: float, y: float, angle: float) -> None:
-        for _ in range(10):
+    def emit_muzzle(self, x: float, y: float, angle: float, small: bool = False) -> None:
+        n = 5 if small else 10
+        for _ in range(n):
             spread = random.uniform(-0.6, 0.6)
-            speed  = random.uniform(60, 220)
-            lt     = random.uniform(0.04, 0.14)
-            color  = random.choice([(255, 255, 160), (255, 200, 60), (255, 120, 30)])
+            speed  = random.uniform(50, 180) if small else random.uniform(60, 220)
+            lt     = random.uniform(0.03, 0.10) if small else random.uniform(0.04, 0.14)
+            color  = random.choice([(180, 230, 255), (255, 255, 160), (255, 200, 60)] if small
+                                   else [(255, 255, 160), (255, 200, 60), (255, 120, 30)])
             self.particles.append(Particle(
                 x, y, color,
                 math.cos(angle + spread) * speed,
                 math.sin(angle + spread) * speed,
-                lt, random.randint(3, 7)))
+                lt, random.randint(2, 5) if small else random.randint(3, 7)))
 
     def emit_shotgun_muzzle(self, x: float, y: float, angle: float) -> None:
         for _ in range(20):

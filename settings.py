@@ -59,6 +59,14 @@ SHOTGUN_RELOAD_TIME = 2.5
 SHOTGUN_DELAY       = 0.75      # fire rate
 SHOTGUN_MAGS        = 3
 
+# SMG — fast, low damage per round, big mags
+SMG_MAG_SIZE    = 32
+SMG_MAGS        = 4
+SMG_RELOAD_TIME = 1.7
+SMG_DELAY       = 0.07
+SMG_DAMAGE      = 9
+SMG_SPREAD      = 0.06          # radians half-angle (slight inaccuracy)
+
 # Grenade
 GRENADE_COOLDOWN    = 8.0
 GRENADE_RADIUS      = 120
@@ -114,9 +122,9 @@ COMBO_WINDOW = 3.5
 COMBO_MAX    = 10
 
 # Power-up
-POWERUP_CHANCE   = 0.22
+POWERUP_CHANCE   = 0.30
 POWERUP_RADIUS   = 16
-POWERUP_LIFETIME = 14.0
+POWERUP_LIFETIME = 16.0
 
 # UI
 HUD_MARGIN       = 18
