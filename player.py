@@ -260,7 +260,7 @@ class Player:
             state = "hit"
         elif self.reloading:
             state = "reload"
-        elif self.recoil_timer > self.recoil_total * 0.5:
+        elif self.recoil_timer > 0:
             state = "shoot"
         elif moving:
             state = "walk"
