@@ -278,7 +278,7 @@ class Zombie:
         sprite_kind = {"Walker": "walker", "Runner": "runner",
                        "Brute": "brute", "BOSS": "boss"}.get(self.name)
 
-        anim_frame = self.anim.get_frame() if self.anim else None
+        anim_frame = self.anim.get_frame_with_fallback() if self.anim else None
         bob = math.sin(self.walk_timer) * (1.5 if sprite_kind == "boss" else 3)
         stretch = math.sin(self.walk_timer * 2) * (0.03 if sprite_kind == "brute" else 0.05)
         lunge_punch = 1.12 if self.lunging else 1.0

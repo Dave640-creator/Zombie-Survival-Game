@@ -331,7 +331,7 @@ class Player:
         elif self.invincible_timer > 0 and int(self.invincible_timer * 20) % 2 == 0:
             pygame.draw.circle(surface, (255, 255, 255), (sx, cy), r + 3, 2)
 
-        anim_frame = self.anim.get_frame()
+        anim_frame = self.anim.get_frame_with_fallback()
         if anim_frame is not None:
             sprite = anim_frame
             if self.hurt_flash > 0:

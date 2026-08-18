@@ -129,3 +129,18 @@ class SpriteAnimation:
             return None
         idx = min(self.frame_index, len(frames) - 1)
         return frames[idx]
+
+    def get_frame_with_fallback(self):
+        """Like get_frame(), but if the current state has no artwork for
+        this direction (e.g. no 'shoot'/'hit'/'death' frames were provided),
+        falls back to the walk/idle frame in the SAME direction instead of
+        returning None — this keeps the character looking consistent rather
+        than popping to a different art style mid-action."""
+        frame = self.get_frame()
+        if frame is not None:
+            return frame
+        for fallback_state in ("walk", "idle"):
+            frames = self._frames_for(fallback_state, self.direction)
+            if frames:
+                return frames[0]
+        return None
