@@ -85,6 +85,10 @@ class GameSession:
             self.grenades.append(new_grenade)
             self.hud.add_popup("GRENADE!", ORANGE, 0.8)
 
+        # Melee
+        if p.try_melee(keys):
+            self._resolve_melee()
+
         # Camera
         self.camera.update(p.x, p.y, dt)
 
@@ -182,6 +186,36 @@ class GameSession:
             self.hud.kill_feed.add(f"GRENADE x{killed_count} MULTI-KILL!", ORANGE)
         elif killed_count == 1:
             self.hud.add_popup("GRENADE KILL!", ORANGE, 1.2)
+
+    def _resolve_melee(self) -> None:
+        p = self.player
+        hit_any = False
+        for z in self.zombies:
+            if z.dying or z.spawning:
+                continue
+            dx = z.x - p.x
+            dy = z.y - p.y
+            dist = math.hypot(dx, dy)
+            if dist > MELEE_RANGE + z.radius:
+                continue
+            ang_to_z = math.atan2(dy, dx)
+            diff = abs((ang_to_z - p.facing_angle + math.pi) % math.tau - math.pi)
+            if diff > MELEE_ARC / 2:
+                continue
+            killed = z.take_damage(MELEE_DAMAGE)
+            self.particles.emit_hit_spark(z.x, z.y)
+            self.particles.add_damage_number(z.x, z.y, MELEE_DAMAGE, critical=killed)
+            if dist > 1:
+                push = 20
+                z.x += (dx / dist) * push
+                z.y += (dy / dist) * push
+            if killed:
+                self._on_zombie_kill(z)
+            else:
+                self.particles.emit_blood(z.x, z.y, 6)
+            hit_any = True
+        if hit_any:
+            self.camera.shake(SHAKE_INTENSITY * 1.5, SHAKE_DURATION)
 
     def _resolve_bullet_hits(self) -> None:
         for b in self.bullets:

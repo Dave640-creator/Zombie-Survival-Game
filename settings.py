@@ -67,6 +67,17 @@ SMG_DELAY       = 0.07
 SMG_DAMAGE      = 9
 SMG_SPREAD      = 0.06          # radians half-angle (slight inaccuracy)
 
+# Dodge roll
+DODGE_SPEED_MULT = 3.2
+DODGE_DURATION   = 0.22
+DODGE_COOLDOWN   = 1.1
+
+# Melee
+MELEE_DAMAGE   = 45
+MELEE_RANGE    = 58
+MELEE_ARC      = 1.4      # total arc width, radians (~80 deg)
+MELEE_COOLDOWN = 0.55
+
 # Grenade
 GRENADE_COOLDOWN    = 8.0
 GRENADE_RADIUS      = 120

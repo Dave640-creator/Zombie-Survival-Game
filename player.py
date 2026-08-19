@@ -106,6 +106,16 @@ class Player:
         self.recoil_timer     = 0.0   # brief kick-back punch when firing
         self.recoil_total     = 0.14
         self.anim = SpriteAnimation("player", SPRITE_TARGET_HEIGHT.get("player", 112), ASSETS_DIR)
+
+        # Dodge roll
+        self.dodge_timer          = 0.0
+        self.dodge_cooldown_timer = 0.0
+        self.dodge_dx = 0.0
+        self.dodge_dy = 0.0
+
+        # Melee
+        self.melee_cooldown_timer = 0.0
+        self.melee_timer          = 0.0   # visual swing duration
         self._last_pos        = (x, y)
         self._step_timer      = 0.0   # footstep dust interval
 
@@ -141,9 +151,29 @@ class Player:
         if keys[pygame.K_d] or keys[pygame.K_RIGHT]: dx += 1
 
         moving = bool(dx or dy)
-        spd = self.current_speed
-        if dx and dy:
-            spd *= 0.707
+
+        # Dodge roll — quick burst of speed + brief invincibility
+        if (keys[pygame.K_SPACE] and self.dodge_cooldown_timer <= 0
+                and self.dodge_timer <= 0):
+            if moving:
+                ddx, ddy = dx, dy
+            else:
+                ddx, ddy = math.cos(self.facing_angle), math.sin(self.facing_angle)
+            norm = math.hypot(ddx, ddy) or 1.0
+            self.dodge_dx, self.dodge_dy = ddx / norm, ddy / norm
+            self.dodge_timer          = DODGE_DURATION
+            self.dodge_cooldown_timer = DODGE_COOLDOWN
+            self.invincible_timer     = max(self.invincible_timer, DODGE_DURATION)
+
+        if self.dodge_timer > 0:
+            self.dodge_timer -= dt
+            dx, dy = self.dodge_dx, self.dodge_dy
+            spd = self.current_speed * DODGE_SPEED_MULT
+            moving = True
+        else:
+            spd = self.current_speed
+            if dx and dy:
+                spd *= 0.707
 
         nx = self.x + dx * spd * dt
         tr = pygame.Rect(nx - self.radius, self.y - self.radius,
@@ -243,11 +273,27 @@ class Player:
         angle = math.atan2(wy - self.y, wx - self.x)
         return Grenade(self.x, self.y, angle)
 
+    def try_melee(self, keys) -> bool:
+        """Free close-range attack, no ammo cost. Returns True if a swing
+        was triggered this frame (caller resolves the actual hit-detection)."""
+        if keys[pygame.K_v] and self.melee_cooldown_timer <= 0:
+            self.melee_cooldown_timer = MELEE_COOLDOWN
+            self.melee_timer = 0.18
+            return True
+        return False
+
     def update(self, dt: float, moving: bool, particles: ParticleSystem) -> None:
         self.hurt_flash       = max(0.0, self.hurt_flash - dt)
         self.invincible_timer = max(0.0, self.invincible_timer - dt)
         self.grenade_cooldown = max(0.0, self.grenade_cooldown - dt)
         self.recoil_timer     = max(0.0, self.recoil_timer - dt)
+        self.dodge_cooldown_timer = max(0.0, self.dodge_cooldown_timer - dt)
+        self.melee_cooldown_timer = max(0.0, self.melee_cooldown_timer - dt)
+        self.melee_timer          = max(0.0, self.melee_timer - dt)
+
+        # Dust trail while dodging
+        if self.dodge_timer > 0:
+            particles.emit_dust(self.x, self.y)
 
         # ── Animation state machine ──────────────────────────────────────
         # Priority: death > hit > shoot/reload/grenade (transient actions) > walk/idle.
@@ -368,6 +414,20 @@ class Player:
         ring_pulse = abs(math.sin(pygame.time.get_ticks() * 0.0025)) * 2
         pygame.draw.circle(surface, (60, 160, 255), (sx, cy),
                            int(r * 1.55 + ring_pulse), 2)
+
+        # Melee slash arc
+        if self.melee_timer > 0:
+            swing_ratio = 1.0 - self.melee_timer / 0.18   # 0 -> 1 over the swing
+            slash_r = int(r * 2.0)
+            half_arc = MELEE_ARC / 2
+            start_a = fa - half_arc + swing_ratio * MELEE_ARC * 0.4
+            end_a   = fa + half_arc
+            alpha   = max(0, 255 - int(swing_ratio * 255))
+            slash = pygame.Surface((slash_r * 2, slash_r * 2), pygame.SRCALPHA)
+            rect  = pygame.Rect(0, 0, slash_r * 2, slash_r * 2)
+            pygame.draw.arc(slash, (230, 240, 255, alpha), rect,
+                            -end_a, -start_a, width=4)
+            surface.blit(slash, (sx - slash_r, cy - slash_r))
 
     def _draw_procedural(self, surface: pygame.Surface, sx: int, cy: int,
                           r: float, fa: float, moving: bool) -> None:

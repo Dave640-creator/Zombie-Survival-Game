@@ -388,6 +388,8 @@ class HUD:
         controls = [
             ("W A S D", "Move"),
             ("MOUSE",   "Aim / Shoot"),
+            ("SPACE",   "Dodge Roll"),
+            ("V",       "Melee"),
             ("R",       "Reload"),
             ("F",       "Grenade"),
             ("1 2 3",   "Switch Weapon"),
@@ -541,13 +543,15 @@ class MenuScreen:
 
         ctrl_x = SCREEN_WIDTH // 2 - 280
         ctrl_y = SCREEN_HEIGHT * 3 // 4 - 20
-        pygame.draw.rect(surface, BLACK,     (ctrl_x - 10, ctrl_y - 10, 560, 128))
-        pygame.draw.rect(surface, (40, 40, 40), (ctrl_x - 10, ctrl_y - 10, 560, 128), 2)
+        pygame.draw.rect(surface, BLACK,     (ctrl_x - 10, ctrl_y - 10, 560, 150))
+        pygame.draw.rect(surface, (40, 40, 40), (ctrl_x - 10, ctrl_y - 10, 560, 150), 2)
         controls = [
             ("WASD / ARROWS", "Move"),
             ("MOUSE + LMB",   "Shoot"),
+            ("SPACE",         "Dodge Roll"),
+            ("V",             "Melee"),
             ("R",             "Reload"),
-            ("1 / 2",         "Switch weapon"),
+            ("1 / 2 / 3",     "Switch weapon"),
             ("F",             "Throw Grenade"),
             ("ESC",           "Pause"),
         ]
