@@ -61,11 +61,11 @@ class Weapon:
                 self.bullets_in_mag = self.mag_size
                 self.reloading = False
 
-    def start_reload(self) -> None:
+    def start_reload(self, speed_mult: float = 1.0) -> None:
         if self.mags_left <= 0 or self.reloading:
             return
         self.reloading    = True
-        self.reload_timer = self.reload_time
+        self.reload_timer = self.reload_time / speed_mult
 
     def can_shoot(self) -> bool:
         return (not self.reloading and
@@ -93,6 +93,7 @@ class Player:
 
         # Grenades
         self.grenades         = GRENADE_COUNT
+        self.max_grenades     = GRENADE_COUNT + 6   # hard cap regardless of perks
         self.grenade_cooldown = 0.0
 
         # Combat state
@@ -116,6 +117,18 @@ class Player:
         # Melee
         self.melee_cooldown_timer = 0.0
         self.melee_timer          = 0.0   # visual swing duration
+
+        # Perks (stack across the run; chosen after each wave clear)
+        self.perks_owned        = []      # list of perk ids taken, for the HUD/summary
+        self.fire_rate_mult     = 1.0
+        self.speed_mult         = 1.0
+        self.melee_dmg_mult     = 1.0
+        self.reload_mult        = 1.0
+        self.bullet_dmg_mult    = 1.0
+        self.pickup_radius_mult = 1.0
+        self.score_mult         = 1.0
+        self.dodge_cooldown_mult = 1.0
+
         self._last_pos        = (x, y)
         self._step_timer      = 0.0   # footstep dust interval
 
@@ -162,7 +175,7 @@ class Player:
             norm = math.hypot(ddx, ddy) or 1.0
             self.dodge_dx, self.dodge_dy = ddx / norm, ddy / norm
             self.dodge_timer          = DODGE_DURATION
-            self.dodge_cooldown_timer = DODGE_COOLDOWN
+            self.dodge_cooldown_timer = DODGE_COOLDOWN * self.dodge_cooldown_mult
             self.invincible_timer     = max(self.invincible_timer, DODGE_DURATION)
 
         if self.dodge_timer > 0:
@@ -224,27 +237,28 @@ class Player:
         w = self.weapon
         if not w.can_shoot():
             if w.bullets_in_mag <= 0 and not w.reloading:
-                w.start_reload()
+                w.start_reload(self.reload_mult)
             return []
 
-        w.shoot_cooldown = w.shoot_delay
+        w.shoot_cooldown = w.shoot_delay / self.fire_rate_mult
         w.bullets_in_mag -= 1
         self.recoil_total = 0.14 if w.kind == Weapon.PISTOL else (0.10 if w.kind == Weapon.SMG else 0.22)
         self.recoil_timer = self.recoil_total
 
         mx = self.x + math.cos(self.facing_angle) * (self.radius + 10)
         my = self.y + math.sin(self.facing_angle) * (self.radius + 10)
+        dmg = int(w.damage * self.bullet_dmg_mult)
 
         if w.kind == Weapon.PISTOL:
             particles.emit_muzzle(mx, my, self.facing_angle)
             return [Bullet(mx, my, self.facing_angle,
-                           damage=w.damage, color=w.color)]
+                           damage=dmg, color=w.color)]
         elif w.kind == Weapon.SMG:
             particles.emit_muzzle(mx, my, self.facing_angle, small=True)
             spread = random.uniform(-SMG_SPREAD, SMG_SPREAD)
             return [Bullet(mx, my, self.facing_angle + spread,
                            speed=BULLET_SPEED * 1.15,
-                           damage=w.damage, color=w.color, radius=3)]
+                           damage=dmg, color=w.color, radius=3)]
         else:  # shotgun
             particles.emit_shotgun_muzzle(mx, my, self.facing_angle)
             pellets = []
@@ -252,13 +266,13 @@ class Player:
                 spread = random.uniform(-SHOTGUN_SPREAD, SHOTGUN_SPREAD)
                 pellets.append(Bullet(mx, my, self.facing_angle + spread,
                                       speed=BULLET_SPEED * 0.9,
-                                      damage=w.damage, color=w.color,
+                                      damage=dmg, color=w.color,
                                       radius=4))
             return pellets
 
     def try_reload(self, keys) -> None:
         if keys[pygame.K_r] and not self.weapon.reloading:
-            self.weapon.start_reload()
+            self.weapon.start_reload(self.reload_mult)
 
     def try_throw_grenade(self, keys, mouse_pos: tuple,
                           cam_x: float, cam_y: float) -> "Grenade | None":
@@ -317,9 +331,9 @@ class Player:
 
         if self.speed_boost_timer > 0:
             self.speed_boost_timer -= dt
-            self.current_speed = PLAYER_SPEED * 1.7
+            self.current_speed = PLAYER_SPEED * 1.7 * self.speed_mult
         else:
-            self.current_speed = PLAYER_SPEED
+            self.current_speed = PLAYER_SPEED * self.speed_mult
 
         for w in self.weapons:
             w.update(dt)
@@ -351,7 +365,32 @@ class Player:
         self.speed_boost_timer = duration
 
     def add_grenade(self, count: int = 1) -> None:
-        self.grenades = min(9, self.grenades + count)
+        self.grenades = min(self.max_grenades, self.grenades + count)
+
+    def apply_perk(self, perk_id: str) -> None:
+        self.perks_owned.append(perk_id)
+        if perk_id == "fire_rate":
+            self.fire_rate_mult += 0.15
+        elif perk_id == "move_speed":
+            self.speed_mult += 0.12
+        elif perk_id == "max_hp":
+            self.max_hp += 20
+            self.hp = self.max_hp
+        elif perk_id == "melee_dmg":
+            self.melee_dmg_mult += 0.40
+        elif perk_id == "reload_speed":
+            self.reload_mult += 0.20
+        elif perk_id == "grenade_cap":
+            self.max_grenades += 2
+            self.grenades = min(self.max_grenades, self.grenades + 1)
+        elif perk_id == "dodge_cooldown":
+            self.dodge_cooldown_mult *= 0.75
+        elif perk_id == "bullet_damage":
+            self.bullet_dmg_mult += 0.15
+        elif perk_id == "pickup_radius":
+            self.pickup_radius_mult += 0.50
+        elif perk_id == "score_mult":
+            self.score_mult += 0.15
 
     # ── Draw ──────────────────────────────────────────────────────────────────
     def draw(self, surface: pygame.Surface, cam_x: float, cam_y: float,

@@ -78,6 +78,20 @@ MELEE_RANGE    = 58
 MELEE_ARC      = 1.4      # total arc width, radians (~80 deg)
 MELEE_COOLDOWN = 0.55
 
+# Perks — offered as a choice of 3 after every wave clear
+PERKS = [
+    {"id": "fire_rate",      "name": "Rapid Fire",     "desc": "+15% fire rate, all weapons"},
+    {"id": "move_speed",     "name": "Fleet Footed",   "desc": "+12% move speed"},
+    {"id": "max_hp",         "name": "Iron Skin",      "desc": "+20 max HP, heal to full"},
+    {"id": "melee_dmg",      "name": "Brawler",        "desc": "+40% melee damage"},
+    {"id": "reload_speed",   "name": "Quick Hands",    "desc": "-20% reload time"},
+    {"id": "grenade_cap",    "name": "Pack Mule",      "desc": "+2 max grenades, +1 now"},
+    {"id": "dodge_cooldown", "name": "Featherweight",  "desc": "-25% dodge cooldown"},
+    {"id": "bullet_damage",  "name": "Sharpshooter",   "desc": "+15% bullet damage"},
+    {"id": "pickup_radius",  "name": "Magnet",         "desc": "+50% pickup range"},
+    {"id": "score_mult",     "name": "Bounty Hunter",  "desc": "+15% score from kills"},
+]
+
 # Grenade
 GRENADE_COOLDOWN    = 8.0
 GRENADE_RADIUS      = 120

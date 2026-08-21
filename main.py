@@ -18,7 +18,7 @@ from game import (
     draw_minimap, draw_danger_vignette,
     get_floor_surface, get_vignette,
 )
-from ui import HUD, MenuScreen, GameOverScreen, PauseScreen
+from ui import HUD, MenuScreen, GameOverScreen, PauseScreen, draw_perk_choice
 
 STATE_MENU     = "menu"
 STATE_PLAYING  = "playing"
@@ -51,10 +51,26 @@ class GameSession:
         # Track weapon switch for popup
         self._last_weapon_idx = 0
 
+        # Perk choice state
+        self.pending_perks       = []     # 3 perk dicts offered, or [] if none pending
+        self._perk_offered_wave  = 0      # wave number we last offered perks for
+
     # ── Update ────────────────────────────────────────────────────────────────
     def update(self, dt: float, keys, mouse_pos, mouse_buttons) -> bool:
         self.elapsed += dt
         self.hud.update(dt)
+
+        # Perk choice — freeze gameplay until the player picks one
+        if self.pending_perks:
+            for i, key in enumerate((pygame.K_1, pygame.K_2, pygame.K_3)):
+                if i < len(self.pending_perks) and keys[key]:
+                    perk = self.pending_perks[i]
+                    self.player.apply_perk(perk["id"])
+                    self.hud.kill_feed.add(f"PERK: {perk['name']}", (120, 220, 255))
+                    self.hud.add_popup(perk["name"].upper(), (120, 220, 255), 1.2)
+                    self.pending_perks = []
+                    break
+            return True
 
         p = self.player
 
@@ -114,6 +130,9 @@ class GameSession:
         self.hud.set_wave_break(in_break, break_ratio)
         if wave_started:
             self.hud.wave_announcement(self.wave_mgr.wave)
+        if in_break and break_ratio >= 1.0 and self.wave_mgr.wave != self._perk_offered_wave:
+            self._perk_offered_wave = self.wave_mgr.wave
+            self.pending_perks = random.sample(PERKS, 3)
         if wave_bonus > 0:
             self.score += wave_bonus
             self.hud.show_wave_bonus(wave_bonus)
@@ -189,6 +208,7 @@ class GameSession:
 
     def _resolve_melee(self) -> None:
         p = self.player
+        dmg = int(MELEE_DAMAGE * p.melee_dmg_mult)
         hit_any = False
         for z in self.zombies:
             if z.dying or z.spawning:
@@ -202,9 +222,9 @@ class GameSession:
             diff = abs((ang_to_z - p.facing_angle + math.pi) % math.tau - math.pi)
             if diff > MELEE_ARC / 2:
                 continue
-            killed = z.take_damage(MELEE_DAMAGE)
+            killed = z.take_damage(dmg)
             self.particles.emit_hit_spark(z.x, z.y)
-            self.particles.add_damage_number(z.x, z.y, MELEE_DAMAGE, critical=killed)
+            self.particles.add_damage_number(z.x, z.y, dmg, critical=killed)
             if dist > 1:
                 push = 20
                 z.x += (dx / dist) * push
@@ -241,7 +261,7 @@ class GameSession:
 
     def _on_zombie_kill(self, z: Zombie) -> None:
         mult   = max(1, self.hud.combo.combo + 1)
-        earned = z.score_value * mult
+        earned = int(z.score_value * mult * self.player.score_mult)
         self.score += earned
         self.kills += 1
         self.hud.combo.register_kill()
@@ -264,11 +284,13 @@ class GameSession:
 
     def _update_powerups(self, dt: float) -> None:
         p = self.player
+        pad = p.radius * (p.pickup_radius_mult - 1.0) * 2
+        pickup_rect = p.rect.inflate(pad, pad)
         for pu in self.powerups:
             pu.update(dt)
             if not pu.alive:
                 continue
-            if p.rect.colliderect(pu.rect):
+            if pickup_rect.colliderect(pu.rect):
                 self._apply_powerup(pu)
                 pu.alive = False
 
@@ -333,6 +355,9 @@ class GameSession:
             alpha = int(90 * self.player.hurt_flash / 0.25)
             s.fill((180, 0, 0, min(110, alpha)))
             surface.blit(s, (0, 0))
+
+        if self.pending_perks:
+            draw_perk_choice(surface, self.pending_perks)
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────

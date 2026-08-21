@@ -39,6 +39,72 @@ def draw_skull_icon(surface, cx, cy, r, color=(210, 40, 40)):
         pygame.draw.line(surface, PANEL_BG, (tx, cy + r * 0.6), (tx, cy + r * 0.85), 2)
 
 
+def draw_perk_choice(surface: pygame.Surface, perks: list) -> None:
+    """Full-screen overlay offering 3 perk choices (keys 1/2/3) after a
+    wave clear. Gameplay is frozen by the caller while this is shown."""
+    overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+    overlay.fill((5, 8, 10, 210))
+    surface.blit(overlay, (0, 0))
+
+    title_font = get_font("impact", 34)
+    title = title_font.render("CHOOSE A PERK", True, (120, 220, 255))
+    surface.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, 90))
+    sub_font = get_font("consolas", 15, bold=True)
+    sub = sub_font.render("Press 1, 2, or 3 to select", True, LIGHT_GRAY)
+    surface.blit(sub, (SCREEN_WIDTH // 2 - sub.get_width() // 2, 134))
+
+    card_w, card_h = 240, 260
+    gap = 30
+    total_w = card_w * 3 + gap * 2
+    start_x = SCREEN_WIDTH // 2 - total_w // 2
+    y = SCREEN_HEIGHT // 2 - card_h // 2 + 20
+
+    key_font  = get_font("impact", 30)
+    name_font = get_font("consolas", 18, bold=True)
+    desc_font = get_font("consolas", 13, bold=False)
+
+    pulse = abs(math.sin(pygame.time.get_ticks() * 0.003))
+    for i, perk in enumerate(perks):
+        x = start_x + i * (card_w + gap)
+        rect = pygame.Rect(x, y, card_w, card_h)
+        accent = (int(80 + 60 * pulse), int(190 + 40 * pulse), 255)
+
+        card = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
+        pygame.draw.rect(card, (15, 22, 28, 235), card.get_rect(), border_radius=10)
+        pygame.draw.rect(card, accent, card.get_rect(), 3, border_radius=10)
+        surface.blit(card, (x, y))
+
+        # Key badge
+        key_circle = (x + card_w // 2, y + 44)
+        pygame.draw.circle(surface, accent, key_circle, 26)
+        pygame.draw.circle(surface, (10, 14, 18), key_circle, 22)
+        key_label = key_font.render(str(i + 1), True, WHITE)
+        surface.blit(key_label, (key_circle[0] - key_label.get_width() // 2,
+                                 key_circle[1] - key_label.get_height() // 2))
+
+        name_label = name_font.render(perk["name"], True, accent)
+        surface.blit(name_label, (x + card_w // 2 - name_label.get_width() // 2, y + 90))
+
+        # Word-wrapped description
+        words = perk["desc"].split(" ")
+        lines, cur = [], ""
+        for w in words:
+            test = (cur + " " + w).strip()
+            if desc_font.size(test)[0] > card_w - 30:
+                lines.append(cur)
+                cur = w
+            else:
+                cur = test
+        if cur:
+            lines.append(cur)
+        for li, line in enumerate(lines):
+            ltxt = desc_font.render(line, True, LIGHT_GRAY)
+            surface.blit(ltxt, (x + card_w // 2 - ltxt.get_width() // 2, y + 130 + li * 20))
+
+        pygame.draw.rect(surface, (30, 40, 46),
+                         (x + 14, y + card_h - 34, card_w - 28, 1))
+
+
 class KillFeed:
     def __init__(self):
         self._entries: list[dict] = []
