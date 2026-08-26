@@ -288,11 +288,64 @@ class BloodDecal:
 
 
 # ─── Particle System ──────────────────────────────────────────────────────────
+class MuzzleFlash:
+    """A short, sharp directional flash — drawn as geometry (star burst +
+    forward cone), not a cloud of glowing particles. Reads as a realistic
+    gunshot flash instead of an arcade "orb"."""
+    __slots__ = ('x', 'y', 'angle', 'timer', 'duration', 'size', 'alive')
+
+    def __init__(self, x, y, angle, size=1.0, duration=0.055):
+        self.x, self.y = x, y
+        self.angle = angle
+        self.size  = size
+        self.duration = duration
+        self.timer = duration
+        self.alive = True
+
+    def update(self, dt: float) -> None:
+        self.timer -= dt
+        if self.timer <= 0:
+            self.alive = False
+
+    def draw(self, surface: pygame.Surface, cam_x: float, cam_y: float) -> None:
+        ratio = max(0.0, self.timer / self.duration)
+        if ratio <= 0:
+            return
+        sx, sy = int(self.x - cam_x), int(self.y - cam_y)
+        s = self.size
+        a = self.angle
+        # Fade + a quick punch-in then shrink for a snappy feel
+        scale = s * (0.6 + 0.4 * min(1.0, ratio * 2.4)) * (0.55 + 0.45 * ratio)
+        core_r = max(1, int(5 * scale))
+
+        # Hot white core
+        pygame.draw.circle(surface, (255, 255, 235), (sx, sy), core_r)
+        pygame.draw.circle(surface, (255, 210, 110), (sx, sy), max(1, core_r - 2))
+
+        # Forward wedge (the bright cone shooting out of the barrel)
+        tip = (sx + math.cos(a) * 20 * scale, sy + math.sin(a) * 20 * scale)
+        side1 = (sx + math.cos(a + 0.35) * 6 * scale, sy + math.sin(a + 0.35) * 6 * scale)
+        side2 = (sx + math.cos(a - 0.35) * 6 * scale, sy + math.sin(a - 0.35) * 6 * scale)
+        flash_color = (255, int(200 * ratio + 40), int(60 * ratio))
+        pygame.draw.polygon(surface, flash_color, [side1, tip, side2])
+
+        # Cross-star spikes (classic muzzle-flash silhouette), only in the
+        # first half of the flash's life so it reads as an instant "pop"
+        if ratio > 0.4:
+            spike_len = 11 * scale
+            for spike_ang in (a + math.pi / 2, a - math.pi / 2, a + 2.4, a - 2.4):
+                ex = sx + math.cos(spike_ang) * spike_len
+                ey = sy + math.sin(spike_ang) * spike_len
+                pygame.draw.line(surface, (255, 225, 150), (sx, sy), (ex, ey),
+                                 max(1, int(2 * scale)))
+
+
 class ParticleSystem:
     def __init__(self):
         self.particles: list[Particle] = []
         self.decals: list[BloodDecal]  = []
         self.dmg_numbers: list[DamageNumber] = []
+        self.muzzle_flashes: list[MuzzleFlash] = []
         # Explosion flash state
         self.flash_timer = 0.0
         self.flash_color = (255, 255, 255)
@@ -335,30 +388,50 @@ class ParticleSystem:
                 lt, random.randint(8, 20), gravity=-12))
 
     def emit_muzzle(self, x: float, y: float, angle: float, small: bool = False) -> None:
-        n = 5 if small else 10
-        for _ in range(n):
-            spread = random.uniform(-0.6, 0.6)
-            speed  = random.uniform(50, 180) if small else random.uniform(60, 220)
-            lt     = random.uniform(0.03, 0.10) if small else random.uniform(0.04, 0.14)
-            color  = random.choice([(180, 230, 255), (255, 255, 160), (255, 200, 60)] if small
-                                   else [(255, 255, 160), (255, 200, 60), (255, 120, 30)])
+        self.muzzle_flashes.append(MuzzleFlash(x, y, angle, size=0.75 if small else 1.0))
+        # A couple of subtle embers, not a blob of glowing circles
+        for _ in range(2 if small else 3):
+            spread = random.uniform(-0.35, 0.35)
+            speed  = random.uniform(70, 160)
+            lt     = random.uniform(0.05, 0.12)
             self.particles.append(Particle(
-                x, y, color,
+                x, y, (255, 190, 90),
                 math.cos(angle + spread) * speed,
                 math.sin(angle + spread) * speed,
-                lt, random.randint(2, 5) if small else random.randint(3, 7)))
+                lt, random.randint(1, 2)))
+        # Faint smoke puff drifting off the barrel
+        for _ in range(2):
+            spread = random.uniform(-0.5, 0.5)
+            speed  = random.uniform(15, 40)
+            lt     = random.uniform(0.25, 0.45)
+            shade  = random.randint(90, 130)
+            self.particles.append(Particle(
+                x, y, (shade, shade, shade),
+                math.cos(angle + spread) * speed,
+                math.sin(angle + spread) * speed,
+                lt, random.randint(3, 5), gravity=-8))
 
     def emit_shotgun_muzzle(self, x: float, y: float, angle: float) -> None:
-        for _ in range(20):
+        self.muzzle_flashes.append(MuzzleFlash(x, y, angle, size=1.5, duration=0.07))
+        for _ in range(5):
             spread = random.uniform(-SHOTGUN_SPREAD * 1.2, SHOTGUN_SPREAD * 1.2)
-            speed  = random.uniform(80, 280)
-            lt     = random.uniform(0.06, 0.18)
-            color  = random.choice([(255, 200, 80), (255, 140, 30), (255, 80, 20)])
+            speed  = random.uniform(90, 220)
+            lt     = random.uniform(0.05, 0.12)
             self.particles.append(Particle(
-                x, y, color,
+                x, y, (255, 190, 90),
                 math.cos(angle + spread) * speed,
                 math.sin(angle + spread) * speed,
-                lt, random.randint(4, 9)))
+                lt, random.randint(1, 3)))
+        for _ in range(4):
+            spread = random.uniform(-0.6, 0.6)
+            speed  = random.uniform(20, 55)
+            lt     = random.uniform(0.3, 0.55)
+            shade  = random.randint(90, 130)
+            self.particles.append(Particle(
+                x, y, (shade, shade, shade),
+                math.cos(angle + spread) * speed,
+                math.sin(angle + spread) * speed,
+                lt, random.randint(4, 7), gravity=-8))
 
     def emit_powerup(self, x: float, y: float, color: tuple, count: int = 14) -> None:
         for _ in range(count):
@@ -410,15 +483,18 @@ class ParticleSystem:
 
     def update(self, dt: float) -> None:
         self.flash_timer = max(0.0, self.flash_timer - dt)
-        self.particles    = [p for p in self.particles if p.alive]
-        self.decals       = [d for d in self.decals if d.alive]
-        self.dmg_numbers  = [n for n in self.dmg_numbers if n.alive]
+        self.particles       = [p for p in self.particles if p.alive]
+        self.decals          = [d for d in self.decals if d.alive]
+        self.dmg_numbers     = [n for n in self.dmg_numbers if n.alive]
+        self.muzzle_flashes  = [m for m in self.muzzle_flashes if m.alive]
         for p in self.particles:
             p.update(dt)
         for d in self.decals:
             d.update(dt)
         for n in self.dmg_numbers:
             n.update(dt)
+        for m in self.muzzle_flashes:
+            m.update(dt)
 
     def draw_decals(self, surface, cam_x, cam_y) -> None:
         for d in self.decals:
@@ -429,6 +505,8 @@ class ParticleSystem:
             p.draw(surface, cam_x, cam_y)
         for n in self.dmg_numbers:
             n.draw(surface, cam_x, cam_y)
+        for m in self.muzzle_flashes:
+            m.draw(surface, cam_x, cam_y)
 
     def draw_flash(self, surface: pygame.Surface) -> None:
         if self.flash_timer <= 0:
